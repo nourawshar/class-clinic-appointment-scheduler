@@ -1,12 +1,30 @@
-// Daily schedule: one card per doctor, with that day's appointments.
+// Daily schedule: a timeline with one row per doctor, plus filters.
+// With both "From" and "To" dates set, the page switches to a search-results list.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
 import { useI18n, errorMessage } from "../i18n.jsx";
 import { useAuth } from "../auth.jsx";
-import { useToast, Spinner, ErrorBanner, Empty } from "../ui.jsx";
-import { can, APPOINTMENT_STATUSES } from "../permissions.js";
-import { todayISO, addDaysISO, formatDay, addMinutes, fullName, initials, dateLocaleOf } from "../format.js";
+import { useToast, Spinner, ErrorBanner } from "../ui.jsx";
+import { can } from "../permissions.js";
+import { todayISO, addDaysISO, formatDay, dateLocaleOf } from "../format.js";
+import { hhmm, computeRange } from "../timeline.js";
 import AppointmentModal from "../components/AppointmentModal.jsx";
+import FilterBar from "../components/FilterBar.jsx";
+import DayTimeline from "../components/DayTimeline.jsx";
+import AppointmentList from "../components/AppointmentList.jsx";
+
+const initialFilters = () => ({
+  date: todayISO(), from: "", to: "", doctorId: "", patient: "", type: "", status: "", timeFrom: "", timeTo: "",
+});
+
+function useDebounced(value, ms) {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return v;
+}
 
 export default function SchedulePage() {
   const { t, locale } = useI18n();
@@ -14,154 +32,135 @@ export default function SchedulePage() {
   const { toast } = useToast();
   const dateLocale = dateLocaleOf(locale);
 
-  const [date, setDate] = useState(todayISO());
+  const [filters, setFilters] = useState(initialFilters);
+  const debouncedPatient = useDebounced(filters.patient, 300);
   const [appointments, setAppointments] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [a, d] = await Promise.all([api.appointments(date), api.doctors()]);
-      setAppointments(a.appointments);
-      setDoctors(d.doctors);
-    } catch (err) {
-      setError(errorMessage(err, t));
-    } finally {
-      setLoading(false);
-    }
-  }, [date, t]);
+  const rangeMode = Boolean(filters.from && filters.to);
+  const scoped = can.scopedToOwnDoctor(user.role);
+
+  const queryKey = useMemo(() => {
+    const base = {
+      doctorId: filters.doctorId,
+      patient: debouncedPatient.trim(),
+      type: filters.type,
+      status: filters.status,
+      timeFrom: filters.timeFrom,
+      timeTo: filters.timeTo,
+    };
+    return JSON.stringify(rangeMode ? { ...base, from: filters.from, to: filters.to } : { ...base, date: filters.date });
+  }, [filters, debouncedPatient, rangeMode]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let alive = true;
+    setLoading(true);
+    setError("");
+    api
+      .appointments(JSON.parse(queryKey))
+      .then((r) => alive && setAppointments(r.appointments))
+      .catch((err) => alive && setError(errorMessage(err, t)))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [queryKey, reloadTick, t]);
 
-  const groups = useMemo(() => {
-    const scoped = can.scopedToOwnDoctor(user.role);
-    const visible = scoped ? doctors.filter((d) => d.id === user.doctorId) : doctors;
-    const map = new Map();
-    for (const d of visible) map.set(d.id, { doctor: d, items: [] });
+  useEffect(() => {
+    api.doctors().then((r) => setDoctors(r.doctors)).catch(() => setDoctors([]));
+  }, [reloadTick]);
+
+  const reload = useCallback(() => setReloadTick((n) => n + 1), []);
+
+  const setFilter = (name, value) => setFilters((f) => ({ ...f, [name]: value }));
+  const clearFilters = () => setFilters({ ...initialFilters(), date: filters.date });
+
+  // Doctor rows for the timeline: active doctors, plus any doctor who has appointments.
+  const rows = useMemo(() => {
+    let visible = scoped ? doctors.filter((d) => d.id === user.doctorId) : doctors;
+    if (filters.doctorId) visible = visible.filter((d) => d.id === filters.doctorId);
+    const map = new Map(visible.map((d) => [d.id, { doctor: d, items: [] }]));
     for (const a of appointments) {
-      if (!map.has(a.doctorId)) map.set(a.doctorId, { doctor: a.doctor, items: [] });
+      if (!map.has(a.doctorId)) {
+        if (scoped || (filters.doctorId && filters.doctorId !== a.doctorId)) continue;
+        map.set(a.doctorId, { doctor: a.doctor, items: [] });
+      }
       map.get(a.doctorId).items.push(a);
     }
     return [...map.values()];
-  }, [appointments, doctors, user]);
+  }, [appointments, doctors, user, scoped, filters.doctorId]);
 
-  const changeStatus = async (appt, status) => {
-    try {
-      const r = await api.setAppointmentStatus(appt.id, status);
-      setAppointments((list) => list.map((x) => (x.id === appt.id ? r.appointment : x)));
-      toast(t("appt.statusSaved"), "success");
-    } catch (err) {
-      toast(errorMessage(err, t), "error");
-    }
-  };
+  const range = useMemo(
+    () => computeRange(appointments, filters.timeFrom, filters.timeTo),
+    [appointments, filters.timeFrom, filters.timeTo]
+  );
 
+  const canManage = can.manageAppointments(user.role);
   const canStatus = can.changeStatus(user.role);
-  const canCreate = can.manageAppointments(user.role);
+
+  const openAppointment = (appt) => setDialog({ mode: canManage ? "edit" : "view", appointment: appt });
+
+  const book = (doctorId, minutes) =>
+    setDialog({ mode: "new", prefill: { doctorId, startTime: hhmm(minutes), date: filters.date } });
+
+  const title = rangeMode ? t("list.title") : formatDay(filters.date, dateLocale);
+  const count = t(rangeMode ? "list.count" : "schedule.count", { n: appointments.length });
 
   return (
     <section className="page">
       <div className="page__head">
         <div>
-          <h1>{formatDay(date, dateLocale)}</h1>
-          <p className="muted">{t("schedule.count", { n: appointments.length })}</p>
+          <h1>{title}</h1>
+          <p className="muted">{count}</p>
         </div>
-        {canCreate && (
-          <button type="button" className="btn btn--primary" onClick={() => setDialog({ mode: "new" })}>
-            + {t("schedule.new")}
-          </button>
-        )}
+        <div className="page__actions">
+          {!rangeMode && (
+            <div className="daybar">
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setFilter("date", addDaysISO(filters.date, -1))}>‹ {t("day.prev")}</button>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setFilter("date", todayISO())}>{t("day.today")}</button>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setFilter("date", addDaysISO(filters.date, 1))}>{t("day.next")} ›</button>
+            </div>
+          )}
+          {canManage && (
+            <button type="button" className="btn btn--primary" onClick={() => setDialog({ mode: "new", prefill: { date: filters.date } })}>
+              + {t("schedule.new")}
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="daybar">
-        <button type="button" className="btn btn--ghost" onClick={() => setDate((d) => addDaysISO(d, -1))}>
-          ‹ {t("day.prev")}
-        </button>
-        <input
-          className="input input--date"
-          type="date"
-          value={date}
-          aria-label={t("day.pick")}
-          onChange={(e) => e.target.value && setDate(e.target.value)}
-        />
-        <button type="button" className="btn btn--ghost" onClick={() => setDate((d) => addDaysISO(d, 1))}>
-          {t("day.next")} ›
-        </button>
-        <button type="button" className="btn btn--ghost" onClick={() => setDate(todayISO())}>
-          {t("day.today")}
-        </button>
-      </div>
+      <FilterBar filters={filters} onChange={setFilter} onClear={clearFilters} doctors={doctors} showDoctor={!scoped} />
 
       <ErrorBanner message={error} />
 
-      {loading ? (
+      {loading && appointments.length === 0 ? (
         <div className="center"><Spinner /></div>
-      ) : groups.length === 0 ? (
-        <Empty>{t("schedule.noDoctors")}</Empty>
+      ) : rangeMode ? (
+        <AppointmentList appointments={appointments} onOpen={openAppointment} dateLocale={dateLocale} />
       ) : (
-        <div className="doctor-grid">
-          {groups.map((g) => (
-            <article key={g.doctor.id} className="doctor-card">
-              <header className="doctor-card__head">
-                <span className="avatar" aria-hidden="true">{initials(g.doctor)}</span>
-                <div>
-                  <h2>{fullName(g.doctor)}</h2>
-                  <p className="muted">{g.items.length ? t("schedule.count", { n: g.items.length }) : t("schedule.none")}</p>
-                </div>
-              </header>
-              {g.items.length > 0 && (
-                <ul className="appt-list">
-                  {g.items.map((a) => (
-                    <li key={a.id} className="appt">
-                      <button type="button" className="appt__main" onClick={() => setDialog({ mode: canCreate ? "edit" : "view", appointment: a })}>
-                        <span className="appt__time">
-                          {a.startTime}–{addMinutes(a.startTime, a.durationMinutes)}
-                        </span>
-                        <span className="appt__patient">{a.patient.name}</span>
-                        <span className="appt__meta">
-                          <span className={`tag tag--${a.type}`}>{t(`type.${a.type}`)}</span>
-                          <span className="muted">{a.durationMinutes} {t("common.min")}</span>
-                        </span>
-                        {a.note && <span className="appt__note">{a.note}</span>}
-                      </button>
-                      <div className="appt__status">
-                        {canStatus ? (
-                          <select
-                            className={`status status--${a.status}`}
-                            value={a.status}
-                            aria-label={t("schedule.statusLabel")}
-                            onChange={(e) => changeStatus(a, e.target.value)}
-                          >
-                            {APPOINTMENT_STATUSES.map((s) => (
-                              <option key={s} value={s}>{t(`status.${s}`)}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className={`status status--${a.status}`}>{t(`status.${a.status}`)}</span>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </article>
-          ))}
-        </div>
+        <DayTimeline
+          rows={rows}
+          range={range}
+          date={filters.date}
+          canBook={canManage}
+          onOpen={openAppointment}
+          onBook={book}
+        />
       )}
 
       {dialog && (
         <AppointmentModal
           mode={dialog.mode}
           appointment={dialog.appointment}
+          prefill={dialog.prefill}
           doctors={doctors}
-          date={date}
+          date={filters.date}
           onClose={() => setDialog(null)}
-          onChanged={load}
+          onChanged={reload}
         />
       )}
     </section>

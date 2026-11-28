@@ -9,7 +9,14 @@ const express = require("express");
 const prisma = require("../db");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { fail, wrap } = require("../http");
-const { isoDate, oneOf, APPOINTMENT_STATUSES, appointmentInput } = require("../utils/validate");
+const {
+  isoDate,
+  oneOf,
+  clockMinutes,
+  APPOINTMENT_TYPES,
+  APPOINTMENT_STATUSES,
+  appointmentInput,
+} = require("../utils/validate");
 const { writeAudit } = require("../utils/audit");
 
 const router = express.Router();
@@ -46,19 +53,50 @@ async function ensureDoctorAndPatient(doctorId, patientId) {
   if (!patient) fail(400, "PATIENT_INVALID", "Selected patient does not exist", { field: "patientId" });
 }
 
+// Search and filter. Either `date` (one day) or `from` + `to` (a range) is required.
+// Optional: doctorId, patient (name contains), type, status, timeFrom, timeTo.
+// timeFrom/timeTo keep appointments that overlap that clock window.
 router.get("/appointments", requireAuth, wrap(async (req, res) => {
-  const date = isoDate(req.query.date);
-  const where = { date };
+  const q = req.query;
+  const where = {};
+
+  if (q.from !== undefined || q.to !== undefined) {
+    const from = isoDate(q.from);
+    const to = isoDate(q.to);
+    if (from > to) fail(400, "INVALID_RANGE", "The start date is after the end date", { field: "to" });
+    const days = (Date.parse(to) - Date.parse(from)) / 86400000;
+    if (days > 366) fail(400, "RANGE_TOO_LARGE", "Search up to one year at a time", { field: "to" });
+    where.date = { gte: from, lte: to };
+  } else {
+    where.date = isoDate(q.date);
+  }
+
+  if (q.doctorId) where.doctorId = String(q.doctorId);
+  if (q.type) where.type = oneOf(String(q.type), APPOINTMENT_TYPES, "type", "INVALID_TYPE");
+  if (q.status) where.status = oneOf(String(q.status), APPOINTMENT_STATUSES, "status", "INVALID_STATUS");
+  const patientText = String(q.patient ?? "").trim();
+  if (patientText) where.patient = { name: { contains: patientText, mode: "insensitive" } };
+
+  // Doctor and assistant accounts only ever see their own doctor.
   if (["doctor", "assistant"].includes(req.user.role)) {
     if (!req.user.doctorId) return res.json({ appointments: [] });
+    if (where.doctorId && where.doctorId !== req.user.doctorId) return res.json({ appointments: [] });
     where.doctorId = req.user.doctorId;
   }
-  const appointments = await prisma.appointment.findMany({
+
+  let rows = await prisma.appointment.findMany({
     where,
     include,
-    orderBy: [{ startMinutes: "asc" }],
+    orderBy: [{ date: "asc" }, { startMinutes: "asc" }],
+    take: 1000,
   });
-  res.json({ appointments });
+
+  const windowStart = q.timeFrom ? clockMinutes(q.timeFrom) : null;
+  const windowEnd = q.timeTo ? clockMinutes(q.timeTo) : null;
+  if (windowStart !== null) rows = rows.filter((r) => r.startMinutes + r.durationMinutes > windowStart);
+  if (windowEnd !== null) rows = rows.filter((r) => r.startMinutes < windowEnd);
+
+  res.json({ appointments: rows });
 }));
 
 router.post("/appointments", requireRole("admin", "coordinator"), wrap(async (req, res) => {

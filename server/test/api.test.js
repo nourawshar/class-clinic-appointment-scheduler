@@ -250,6 +250,51 @@ test("audit: admin sees the trail; others cannot", async () => {
   assert.equal((await ctx.coord.get("/audit")).status, 403);
 });
 
+test("search: a date range returns the same day when from equals to", async () => {
+  const byDay = (await ctx.coord.get(`/appointments?date=${DAY}`)).data.appointments.length;
+  const byRange = (await ctx.coord.get(`/appointments?from=${DAY}&to=${DAY}`)).data.appointments.length;
+  assert.equal(byRange, byDay);
+});
+
+test("search: from after to, and ranges over a year, are rejected", async () => {
+  assert.equal((await ctx.coord.get("/appointments?from=2031-03-12&to=2031-03-10")).data.code, "INVALID_RANGE");
+  assert.equal((await ctx.coord.get("/appointments?from=2030-01-01&to=2032-01-01")).data.code, "RANGE_TOO_LARGE");
+});
+
+test("search: patient name filter is case-insensitive and partial", async () => {
+  const hit = await ctx.coord.get(`/appointments?date=${DAY}&patient=${encodeURIComponent(MARK.toLowerCase())}`);
+  assert.equal(hit.status, 200);
+  assert.ok(hit.data.appointments.length >= 1);
+  assert.ok(hit.data.appointments.every((a) => a.patient.name.includes(MARK)));
+  const miss = await ctx.coord.get(`/appointments?date=${DAY}&patient=no-such-person-xyz`);
+  assert.equal(miss.data.appointments.length, 0);
+});
+
+test("search: status and type filters return only matching rows", async () => {
+  const pending = await ctx.coord.get(`/appointments?date=${DAY}&status=pending`);
+  assert.ok(pending.data.appointments.every((a) => a.status === "pending"));
+  const trial = await ctx.coord.get(`/appointments?date=${DAY}&type=prova`);
+  assert.ok(trial.data.appointments.every((a) => a.type === "prova"));
+  assert.equal((await ctx.coord.get(`/appointments?date=${DAY}&type=nope`)).data.code, "INVALID_TYPE");
+});
+
+test("search: time window keeps only appointments that overlap it", async () => {
+  const from = 9 * 60 + 30; // 09:30
+  const to = 10 * 60;       // 10:00
+  const r = await ctx.coord.get(`/appointments?date=${DAY}&timeFrom=09:30&timeTo=10:00`);
+  assert.equal(r.status, 200);
+  for (const a of r.data.appointments) {
+    assert.ok(a.startMinutes + a.durationMinutes > from, "ends after window start");
+    assert.ok(a.startMinutes < to, "starts before window end");
+  }
+});
+
+test("search: a doctor filter cannot widen what a doctor account sees", async () => {
+  const r = await ctx.doctor.get(`/appointments?date=${DAY}&doctorId=${ctx.docB.id}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.appointments.length, 0);
+});
+
 after(async () => {
   // 1. appointments created on the test day that involve test data
   const day = (await admin.get(`/appointments?date=${DAY}`)).data?.appointments || [];

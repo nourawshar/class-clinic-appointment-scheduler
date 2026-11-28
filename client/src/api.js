@@ -43,7 +43,7 @@ export const api = {
   login: (username, password) => request("POST", "/login", { username, password }),
   logout: () => request("POST", "/logout"),
 
-  appointments: (date) => request("GET", `/appointments${query({ date })}`),
+  appointments: (params) => request("GET", `/appointments${query(params)}`),
   createAppointment: (body) => request("POST", "/appointments", body),
   updateAppointment: (id, body) => request("PUT", `/appointments/${id}`, body),
   setAppointmentStatus: (id, status) => request("PATCH", `/appointments/${id}/status`, { status }),

@@ -9,7 +9,7 @@ import { useToast, Modal, Field, ErrorBanner } from "../ui.jsx";
 import { can, APPOINTMENT_TYPES, APPOINTMENT_STATUSES } from "../permissions.js";
 import { fullName } from "../format.js";
 
-export default function AppointmentModal({ mode, appointment, doctors, date, onClose, onChanged }) {
+export default function AppointmentModal({ mode, appointment, doctors, date, prefill, onClose, onChanged }) {
   const { t } = useI18n();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -31,10 +31,10 @@ export default function AppointmentModal({ mode, appointment, doctors, date, onC
           note: appointment.note || "",
         }
       : {
-          doctorId: "",
+          doctorId: prefill?.doctorId || "",
           patientId: "",
-          date,
-          startTime: "09:00",
+          date: prefill?.date || date,
+          startTime: prefill?.startTime || "09:00",
           durationMinutes: "30",
           type: "randevu",
           status: "pending",
