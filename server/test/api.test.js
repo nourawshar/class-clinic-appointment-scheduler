@@ -1,0 +1,274 @@
+// API tests for the role rules and business rules.
+// Run the server first (npm run dev), then: npm test
+// Uses the admin account (TEST_ADMIN_PASSWORD, default admin123).
+// Every record the tests create is named with the marker "ZZ-TEST" and is
+// removed at the end (appointments and patients deleted, accounts and doctors
+// disabled). Still, point this at a development database, not live clinic data.
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+
+const BASE = process.env.API_URL || "http://localhost:4000/api";
+const ADMIN_PASSWORD = process.env.TEST_ADMIN_PASSWORD || "admin123";
+const RUN = `${Date.now().toString(36)}`;
+const MARK = "ZZ-TEST";
+
+/** Minimal cookie-aware client: one per signed-in user. */
+function client() {
+  let cookie = "";
+  const call = async (method, path, body) => {
+    const res = await fetch(BASE + path, {
+      method,
+      headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const set = res.headers.get("set-cookie");
+    if (set) cookie = set.split(";")[0];
+    let data = null;
+    try { data = await res.json(); } catch { /* empty body */ }
+    return { status: res.status, data };
+  };
+  return {
+    get: (p) => call("GET", p),
+    post: (p, b) => call("POST", p, b ?? {}),
+    put: (p, b) => call("PUT", p, b ?? {}),
+    patch: (p, b) => call("PATCH", p, b ?? {}),
+    del: (p) => call("DELETE", p),
+    login: (username, password) => call("POST", "/login", { username, password }),
+  };
+}
+
+const admin = client();
+const ctx = {};
+const DAY = "2031-03-10";
+
+before(async () => {
+  const r = await admin.login("admin", ADMIN_PASSWORD);
+  assert.equal(r.status, 200, "admin must be able to sign in (run npm run seed first)");
+
+  ctx.docA = (await admin.post("/doctors", { firstName: "Test", lastName: `DocA ${MARK}${RUN}` })).data.doctor;
+  ctx.docB = (await admin.post("/doctors", { firstName: "Test", lastName: `DocB ${MARK}${RUN}` })).data.doctor;
+
+  const mk = async (username, role, doctorId) =>
+    admin.post("/users", { username, password: "secret123", firstName: "T", lastName: role, role, doctorId });
+  ctx.users = {
+    coordinator: `zzcoord${RUN}`,
+    doctor: `zzdra${RUN}`,
+    assistant: `zzasa${RUN}`,
+    translator: `zztr${RUN}`,
+  };
+  assert.equal((await mk(ctx.users.coordinator, "coordinator")).status, 201);
+  assert.equal((await mk(ctx.users.doctor, "doctor", ctx.docA.id)).status, 201);
+  assert.equal((await mk(ctx.users.assistant, "assistant", ctx.docA.id)).status, 201);
+  assert.equal((await mk(ctx.users.translator, "translator")).status, 201);
+
+  ctx.coord = client(); assert.equal((await ctx.coord.login(ctx.users.coordinator, "secret123")).status, 200);
+  ctx.doctor = client(); assert.equal((await ctx.doctor.login(ctx.users.doctor, "secret123")).status, 200);
+  ctx.assistant = client(); assert.equal((await ctx.assistant.login(ctx.users.assistant, "secret123")).status, 200);
+  ctx.translator = client(); assert.equal((await ctx.translator.login(ctx.users.translator, "secret123")).status, 200);
+
+  ctx.patient = (await ctx.coord.post("/patients", { name: `${MARK} Patient ${RUN}` })).data.patient;
+});
+
+test("health reports the database as connected", async () => {
+  const r = await client().get("/health");
+  assert.equal(r.status, 200);
+  assert.equal(r.data.database, "connected");
+});
+
+test("wrong password is rejected with a code", async () => {
+  const r = await client().login("admin", "definitely-wrong");
+  assert.equal(r.status, 401);
+  assert.equal(r.data.code, "INVALID_CREDENTIALS");
+});
+
+test("protected routes need a session", async () => {
+  const r = await client().get(`/appointments?date=${DAY}`);
+  assert.equal(r.status, 401);
+  assert.equal(r.data.code, "UNAUTHENTICATED");
+});
+
+test("patients: coordinator can add and list, doctor cannot", async () => {
+  assert.equal((await ctx.coord.post("/patients", { name: `  ${MARK}   New   Person ${RUN} ` })).status, 201);
+  const list = await ctx.coord.get(`/patients?q=${encodeURIComponent(MARK + " ")}`);
+  assert.equal(list.status, 200);
+  assert.ok(list.data.patients.some((p) => p.name.includes(MARK)));
+  assert.equal((await ctx.doctor.get("/patients")).status, 403);
+  assert.equal((await ctx.doctor.post("/patients", { name: "X" })).status, 403);
+});
+
+test("appointments: coordinator creates; overlap on same doctor is a conflict", async () => {
+  const first = await ctx.coord.post("/appointments", {
+    doctorId: ctx.docA.id, patientId: ctx.patient.id, date: DAY, startTime: "09:00",
+    durationMinutes: 60, type: "tedavi", status: "confirmed", note: "",
+  });
+  assert.equal(first.status, 201);
+  assert.equal(first.data.appointment.startMinutes, 540);
+
+  const clash = await ctx.coord.post("/appointments", {
+    doctorId: ctx.docA.id, patientId: ctx.patient.id, date: DAY, startTime: "09:30",
+    durationMinutes: 30, type: "muayene", status: "pending", note: "",
+  });
+  assert.equal(clash.status, 409);
+  assert.equal(clash.data.code, "TIME_CONFLICT");
+});
+
+test("appointments: same time with another doctor is allowed", async () => {
+  const r = await ctx.coord.post("/appointments", {
+    doctorId: ctx.docB.id, patientId: ctx.patient.id, date: DAY, startTime: "09:00",
+    durationMinutes: 30, type: "randevu", status: "pending", note: "",
+  });
+  assert.equal(r.status, 201);
+});
+
+test("appointments: invalid input gives specific codes", async () => {
+  const base = { doctorId: ctx.docA.id, patientId: ctx.patient.id, date: DAY, startTime: "11:00", durationMinutes: 30, type: "randevu", status: "pending" };
+  assert.equal((await ctx.coord.post("/appointments", { ...base, type: "bogus" })).data.code, "INVALID_TYPE");
+  assert.equal((await ctx.coord.post("/appointments", { ...base, status: "bogus" })).data.code, "INVALID_STATUS");
+  assert.equal((await ctx.coord.post("/appointments", { ...base, startTime: "25:00" })).data.code, "INVALID_TIME");
+  assert.equal((await ctx.coord.post("/appointments", { ...base, date: "2031-02-30" })).data.code, "INVALID_DATE");
+  assert.equal((await ctx.coord.post("/appointments", { ...base, durationMinutes: 2 })).data.code, "INVALID_DURATION");
+  assert.equal((await ctx.coord.post("/appointments", { ...base, patientId: "" })).data.code, "REQUIRED_FIELD");
+});
+
+test("appointments: a nonexistent patient is rejected", async () => {
+  const r = await ctx.coord.post("/appointments", {
+    doctorId: ctx.docA.id, patientId: "does-not-exist", date: DAY, startTime: "13:00",
+    durationMinutes: 30, type: "randevu", status: "pending",
+  });
+  assert.equal(r.status, 400);
+  assert.equal(r.data.code, "PATIENT_INVALID");
+});
+
+test("schedule: doctor and assistant see only their own doctor", async () => {
+  const doc = await ctx.doctor.get(`/appointments?date=${DAY}`);
+  assert.equal(doc.status, 200);
+  assert.ok(doc.data.appointments.length >= 1);
+  assert.ok(doc.data.appointments.every((a) => a.doctorId === ctx.docA.id));
+  const asst = await ctx.assistant.get(`/appointments?date=${DAY}`);
+  assert.ok(asst.data.appointments.every((a) => a.doctorId === ctx.docA.id));
+});
+
+test("schedule: translator and coordinator see all doctors", async () => {
+  const t = await ctx.translator.get(`/appointments?date=${DAY}`);
+  assert.ok(new Set(t.data.appointments.map((a) => a.doctorId)).size >= 2);
+  const c = await ctx.coord.get(`/appointments?date=${DAY}`);
+  assert.ok(c.data.appointments.length >= 2);
+});
+
+test("status: doctor changes own appointment, not another doctor's", async () => {
+  const own = (await ctx.doctor.get(`/appointments?date=${DAY}`)).data.appointments[0];
+  const ok = await ctx.doctor.patch(`/appointments/${own.id}/status`, { status: "arrived" });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.appointment.status, "arrived");
+
+  const other = (await ctx.coord.get(`/appointments?date=${DAY}`)).data.appointments.find((a) => a.doctorId === ctx.docB.id);
+  const denied = await ctx.doctor.patch(`/appointments/${other.id}/status`, { status: "completed" });
+  assert.equal(denied.status, 403);
+});
+
+test("status: translator is read-only", async () => {
+  const any = (await ctx.coord.get(`/appointments?date=${DAY}`)).data.appointments[0];
+  assert.equal((await ctx.translator.patch(`/appointments/${any.id}/status`, { status: "completed" })).status, 403);
+  assert.equal((await ctx.translator.post("/appointments", {})).status, 403);
+  assert.equal((await ctx.translator.del(`/appointments/${any.id}`)).status, 403);
+});
+
+test("status: every status value is accepted", async () => {
+  const any = (await ctx.coord.get(`/appointments?date=${DAY}`)).data.appointments.find((a) => a.doctorId === ctx.docB.id);
+  for (const s of ["pending", "canceled", "confirmed", "arrived", "completed", "notAttended", "inTreatment", "postponed", "notReached"]) {
+    const r = await ctx.coord.patch(`/appointments/${any.id}/status`, { status: s });
+    assert.equal(r.status, 200, `status ${s}`);
+  }
+});
+
+test("appointments: edit keeps the conflict rule", async () => {
+  const list = (await ctx.coord.get(`/appointments?date=${DAY}`)).data.appointments;
+  const a = list.find((x) => x.doctorId === ctx.docA.id);
+  const r = await ctx.coord.put(`/appointments/${a.id}`, {
+    doctorId: ctx.docA.id, patientId: ctx.patient.id, date: DAY, startTime: a.startTime,
+    durationMinutes: 45, type: a.type, status: a.status, note: "edited",
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.appointment.note, "edited");
+});
+
+test("users: admin creates; duplicate username is rejected; doctor role needs a doctor", async () => {
+  const dup = await admin.post("/users", { username: ctx.users.coordinator, password: "secret123", firstName: "A", lastName: "B", role: "coordinator" });
+  assert.equal(dup.status, 409);
+  assert.equal(dup.data.code, "USERNAME_TAKEN");
+  const noDoc = await admin.post("/users", { username: `zznodoc${RUN}`, password: "secret123", firstName: "A", lastName: "B", role: "doctor" });
+  assert.equal(noDoc.data.code, "DOCTOR_REQUIRED");
+  const short = await admin.post("/users", { username: `zzshort${RUN}`, password: "123", firstName: "A", lastName: "B", role: "translator" });
+  assert.equal(short.data.code, "PASSWORD_TOO_SHORT");
+});
+
+test("users: non-admin cannot manage users", async () => {
+  assert.equal((await ctx.coord.get("/users")).status, 403);
+  assert.equal((await ctx.doctor.post("/users", {})).status, 403);
+});
+
+test("users: deactivating a user revokes their session immediately", async () => {
+  const users = (await admin.get("/users")).data.users;
+  const target = users.find((u) => u.username === ctx.users.translator);
+  const off = await admin.put(`/users/${target.id}`, { isActive: false });
+  assert.equal(off.status, 200);
+  assert.equal((await ctx.translator.get(`/appointments?date=${DAY}`)).status, 401);
+  assert.equal((await ctx.translator.login(ctx.users.translator, "secret123")).status, 403);
+  await admin.put(`/users/${target.id}`, { isActive: true });
+});
+
+test("doctors: only admin can add or deactivate", async () => {
+  assert.equal((await ctx.coord.post("/doctors", { firstName: "X", lastName: "Y" })).status, 403);
+  const off = await admin.put(`/doctors/${ctx.docB.id}`, { firstName: "Test", lastName: `DocB ${MARK}${RUN}`, isActive: false });
+  assert.equal(off.data.doctor.isActive, false);
+  const r = await ctx.coord.post("/appointments", {
+    doctorId: ctx.docB.id, patientId: ctx.patient.id, date: DAY, startTime: "16:00",
+    durationMinutes: 30, type: "randevu", status: "pending",
+  });
+  assert.equal(r.data.code, "DOCTOR_INVALID");
+  await admin.put(`/doctors/${ctx.docB.id}`, { firstName: "Test", lastName: `DocB ${MARK}${RUN}`, isActive: true });
+});
+
+test("patients: cannot delete a patient who has appointments", async () => {
+  const r = await ctx.coord.del(`/patients/${ctx.patient.id}`);
+  assert.equal(r.status, 409);
+  assert.equal(r.data.code, "PATIENT_HAS_APPOINTMENTS");
+});
+
+test("delete: coordinator removes an appointment", async () => {
+  const list = (await ctx.coord.get(`/appointments?date=${DAY}`)).data.appointments;
+  const r = await ctx.coord.del(`/appointments/${list[0].id}`);
+  assert.equal(r.status, 200);
+});
+
+test("audit: admin sees the trail; others cannot", async () => {
+  const r = await admin.get("/audit?limit=50");
+  assert.equal(r.status, 200);
+  const types = new Set(r.data.logs.map((l) => `${l.action}:${l.entityType}`));
+  assert.ok(types.has("create:Appointment"));
+  assert.ok(types.has("statusChange:Appointment"));
+  assert.equal((await ctx.coord.get("/audit")).status, 403);
+});
+
+after(async () => {
+  // 1. appointments created on the test day that involve test data
+  const day = (await admin.get(`/appointments?date=${DAY}`)).data?.appointments || [];
+  for (const a of day) {
+    if (a.patient.name.includes(MARK) || a.doctor.lastName.includes(MARK)) {
+      await admin.del(`/appointments/${a.id}`);
+    }
+  }
+  // 2. test patients (allowed once their appointments are gone)
+  const patients = (await admin.get("/patients")).data?.patients || [];
+  for (const p of patients.filter((x) => x.name.includes(MARK))) {
+    await admin.del(`/patients/${p.id}`);
+  }
+  // 3. test accounts and doctors are disabled (they cannot be hard-deleted)
+  const users = (await admin.get("/users")).data?.users || [];
+  for (const u of users.filter((x) => x.username.startsWith("zz") && x.isActive)) {
+    await admin.put(`/users/${u.id}`, { isActive: false });
+  }
+  for (const d of [ctx.docA, ctx.docB].filter(Boolean)) {
+    await admin.put(`/doctors/${d.id}`, { firstName: d.firstName, lastName: d.lastName, isActive: false });
+  }
+});

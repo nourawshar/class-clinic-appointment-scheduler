@@ -1,39 +1,29 @@
-// server/src/middleware/auth.js
-//
-// Session-based authentication middleware.
-//
-// Express session magic is configured in src/index.js:
-//   - memory store by default (single-process dev)
-//   - SESSION_SECRET from .env / env
-//
-// req.session.user is populated on successful login and carries:
-//   { id, username, role, firstName, lastName, doctorId, isActive }
+// Session authentication and role checks.
+// The user is re-read from the database on every request, so a deactivated
+// account loses access immediately instead of at its next login.
+const prisma = require("../db");
+const { fail, wrap } = require("../http");
 
-/** Require an authenticated session. Sends 401 otherwise. */
-function requireAuth(req, res, next) {
-  if (!req.session || !req.session.userId) {
-    return res.status(401).json({ error: "Unauthorized" });
+const requireAuth = wrap(async (req, res, next) => {
+  if (!req.session || !req.session.userId) fail(401, "UNAUTHENTICATED", "Please sign in");
+  const user = await prisma.user.findUnique({ where: { id: req.session.userId } });
+  if (!user || !user.isActive) {
+    req.session.destroy(() => {});
+    fail(401, "UNAUTHENTICATED", "Please sign in");
   }
+  req.user = user;
   next();
-}
+});
 
-/**
- * Require role membership.
- *   requireRole("coordinator", "admin")  -> coordinator OR admin
- *   requireRole("doctor", "assistant")  -> doctor OR assistant (translator is excluded)
- *
- * Internals: requireAuth first, then role check. Sends 403 on failure.
- */
-function requireRole(...allowedRoles) {
-  return (req, res, next) => {
-    requireAuth(req, res, () => {
-      const user = req.session.user;
-      if (!allowedRoles.includes(user.role)) {
-        return res.status(403).json({ error: "Forbidden" });
-      }
+/** requireRole("admin", "coordinator") -> only those roles pass. */
+function requireRole(...roles) {
+  return [
+    requireAuth,
+    (req, res, next) => {
+      if (!roles.includes(req.user.role)) fail(403, "FORBIDDEN", "You do not have permission for this action");
       next();
-    });
-  };
+    },
+  ];
 }
 
 module.exports = { requireAuth, requireRole };

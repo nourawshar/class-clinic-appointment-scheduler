@@ -1,31 +1,17 @@
-// server/src/routes/health.js
-//
-// GET /api/health — postgres connect check (Prisma $connect)
-// Returns the DB connection status so the platform/load balancer can probe it.
-
+// GET /api/health — process and database check (no login needed).
 const express = require("express");
 const prisma = require("../db");
+const { wrap } = require("../http");
 
-const router = new express.Router();
+const router = express.Router();
 
-router.get("/health", async (req, res) => {
-  const started = Date.now();
+router.get("/health", wrap(async (req, res) => {
   try {
-    await prisma.$connect();
-    res.json({
-      status: "ok",
-      database: "connected",
-      checkedAt: new Date().toISOString(),
-      durationMs: Date.now() - started,
-    });
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: "ok", database: "connected" });
   } catch (err) {
-    res.json({
-      status: "down",
-      database: "disconnected",
-      error: err.message || "unable to connect",
-      durationMs: Date.now() - started,
-    });
+    res.status(503).json({ status: "error", database: "unreachable" });
   }
-});
+}));
 
 module.exports = router;

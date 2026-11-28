@@ -1,34 +1,19 @@
-// server/src/routes/audit.js
-//
-// GET /api/audit — audit log (coordinator + admin only; 403 otherwise)
-
+// Audit log viewer: admin only.
 const express = require("express");
 const prisma = require("../db");
 const { requireRole } = require("../middleware/auth");
+const { wrap } = require("../http");
 
-const router = new express.Router();
+const router = express.Router();
 
-router.get("/audit", requireRole("coordinator", "admin"), async (req, res) => {
-  try {
-    const logs = await prisma.auditLog.findMany({
-      where: {},
-      orderBy: { createdAt: "desc" },
-      take: 200,
-      select: {
-        id: true,
-        userId: true,
-        action: true,
-        entityType: true,
-        entityId: true,
-        details: true,
-        createdAt: true,
-      },
-    });
-    res.json({ logs });
-  } catch (err) {
-    console.error("GET /api/audit error:", err);
-    res.status(500).json({ error: "Failed to fetch audit log" });
-  }
-});
+router.get("/audit", requireRole("admin"), wrap(async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 500);
+  const logs = await prisma.auditLog.findMany({
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    include: { user: { select: { username: true, firstName: true, lastName: true } } },
+  });
+  res.json({ logs });
+}));
 
 module.exports = router;

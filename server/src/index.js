@@ -1,102 +1,66 @@
-// server/src/index.js
-//
-// Express + Prisma + express-session backend for Class Clinic.
-//
-// Endpoints (all under /api):
-//   POST /api/login        username + password  → session + returns user
-//   GET  /api/me           → current user (401 if unauthenticated)
-//   GET  /api/doctors      → active doctors
-//   GET  /api/patients     → patients (coordinator + admin; else 403)
-//   POST /api/patients     → create patient (coordinator + admin)
-//   PUT  /api/patients/:id → update patient (coordinator + admin)
-//   GET  /api/appointments?date=YYYY-MM-DD → grouped by doctor (role-scoped)
-//   POST /api/appointments → create appointment (coordinator + admin)
-//   PUT  /api/appointments/:id → update (coordinator + admin)
-//   DELETE /api/appointments/:id → delete (coordinator + admin)
-//   PATCH /api/appointments/:id/status → status change (coordinator + admin + doctor + assistant)
-//   GET  /api/audit        → audit log (coordinator + admin)
-//   GET  /api/health       → PostgreSQL connect check
-
+// Class Clinic appointment scheduler — API server.
 const express = require("express");
 const session = require("express-session");
-const path = require("path");
 const config = require("./config");
 const prisma = require("./db");
-const authRoutes = require("./routes/auth");
-const doctorsRoutes = require("./routes/doctors");
-const patientsRoutes = require("./routes/patients");
-const appointmentsRoutes = require("./routes/appointments");
-const auditRoutes = require("./routes/audit");
-const healthRoutes = require("./routes/health");
-const usersRoutes = require("./routes/users");
+const { HttpError } = require("./http");
 
 const app = express();
-
-// ---- middleware -------------------------------------------------------------
-
+app.disable("x-powered-by");
 app.use(express.json({ limit: "100kb" }));
-app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 
-// express-session with a memory store (single-process / dev workflow).
-// In production, swap to a persistent store (e.g. connect-pg Sequelize/Prisma
-// or Redis) by wiring a file-backed or DB-backed store here.
+// Sessions live in memory: restarting the server signs everyone out.
+app.set("trust proxy", 1);
 app.use(
   session({
+    name: "connect.sid",
     secret: config.sessionSecret,
     resave: false,
     saveUninitialized: false,
     cookie: {
-      // httpOnly + secure in prod (behind TLS). Secure is disabled here so
-      // the service works over plain HTTP locally; set COOKIE_SECURE=true
-      // behind a TLS terminator.
-      secure: process.env.COOKIE_SECURE === "true",
       httpOnly: true,
       sameSite: "lax",
-      maxAge: 24 * 60 * 60 * 1000, // 1 day
+      secure: config.cookieSecure,
+      maxAge: 12 * 60 * 60 * 1000, // 12 hours
     },
   })
 );
 
-// ---- routes -----------------------------------------------------------------
+app.use("/api", require("./routes/health"));
+app.use("/api", require("./routes/auth"));
+app.use("/api", require("./routes/doctors"));
+app.use("/api", require("./routes/patients"));
+app.use("/api", require("./routes/users"));
+app.use("/api", require("./routes/appointments"));
+app.use("/api", require("./routes/audit"));
 
-app.use("/api", authRoutes);
-app.use("/api", doctorsRoutes);
-app.use("/api", patientsRoutes);
-app.use("/api", usersRoutes);
-app.use("/api", appointmentsRoutes);
-app.use("/api", auditRoutes);
-app.use("/api", healthRoutes);
-
-// ---- 404 handler ------------------------------------------------------------
-
-app.use((req, res) => {
-  res.status(404).json({ error: `Not found: ${req.method} ${req.originalUrl}` });
+app.use("/api", (req, res) => {
+  res.status(404).json({ error: "Not found", code: "NOT_FOUND" });
 });
 
-// ---- error handler ------------------------------------------------------------
-
+// Single place that turns errors into JSON the client can translate.
+// eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
+  if (err instanceof HttpError) {
+    return res.status(err.status).json({ error: err.message, code: err.code, ...err.extra });
+  }
+  if (err.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "Malformed JSON", code: "BAD_JSON" });
+  }
+  if (err.code === "P2002") {
+    return res.status(409).json({ error: "Duplicate value", code: "DUPLICATE" });
+  }
+  if (err.code === "P2025") {
+    return res.status(404).json({ error: "Not found", code: "NOT_FOUND" });
+  }
   console.error("Unhandled error:", err);
-  res.status(err.status || 500).json({
-    error: err.message || "Internal server error",
-  });
+  res.status(500).json({ error: "Internal server error", code: "SERVER_ERROR" });
 });
 
-// ---- startup -----------------------------------------------------------------
-
-const PORT = config.port;
-prisma
-  .$connect()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log(`Class Clinic API listening on http://0.0.0.0:${PORT}`);
-      console.log(`  env .env loaded     : ${config.hasDotenv}`);
-      console.log(`  database url        : ${config.databaseUrl.replace(/:([^:@]+)@/, ":*[redacted]@")}`);
-    });
-  })
-  .catch((err) => {
-    console.error("Failed to connect to PostgreSQL:", err);
-    process.exit(1);
-  });
-
-module.exports = app; // so tests can require() and spin down cleanly
+app.listen(config.port, "0.0.0.0", () => {
+  console.log(`Class Clinic API listening on http://localhost:${config.port}`);
+  prisma.$connect().then(
+    () => console.log("Database: connected"),
+    (err) => console.error("Database: NOT connected —", err.message)
+  );
+});

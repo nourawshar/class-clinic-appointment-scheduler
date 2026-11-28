@@ -1,99 +1,51 @@
-// server/src/routes/auth.js
-//
-// POST /api/login  —  username + password → sets express-session; returns user
-// GET  /api/me     —  the logged-in user (401 if not authenticated)
-
+// POST /api/login, POST /api/logout, GET /api/me
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const prisma = require("../db");
 const { requireAuth } = require("../middleware/auth");
+const { fail, wrap } = require("../http");
+const { writeAudit } = require("../utils/audit");
 
-const router = new express.Router();
+const router = express.Router();
 
-/** Hash a password with bcryptjs (10 rounds). */
-function hashPassword(plain) {
-  return bcrypt.hash(plain, 10);
+function publicUser(u) {
+  return {
+    id: u.id,
+    username: u.username,
+    firstName: u.firstName,
+    lastName: u.lastName,
+    role: u.role,
+    doctorId: u.doctorId,
+  };
 }
 
-/** Verify a password against its bcrypt hash. */
-function comparePassword(plain, hash) {
-  return bcrypt.compare(plain, hash);
-}
+router.post("/login", wrap(async (req, res) => {
+  const username = String(req.body?.username ?? "").trim().toLowerCase();
+  const password = String(req.body?.password ?? "");
+  if (!username || !password) fail(400, "REQUIRED_FIELD", "Username and password are required");
 
-/** Current user payload (excludes passwordHash). */
-function currentUser(req) {
-  return req.session.user
-    ? {
-        id: req.session.user.id,
-        username: req.session.user.username,
-        firstName: req.session.user.firstName,
-        lastName: req.session.user.lastName,
-        role: req.session.user.role,
-        isActive: req.session.user.isActive,
-        doctorId: req.session.user.doctorId,
-      }
-    : null;
-}
+  const user = await prisma.user.findUnique({ where: { username } });
+  const ok = user ? await bcrypt.compare(password, user.passwordHash) : false;
+  if (!ok) fail(401, "INVALID_CREDENTIALS", "Invalid username or password");
+  if (!user.isActive) fail(403, "ACCOUNT_DISABLED", "This account is disabled");
 
-router.post("/login", async (req, res) => {
-  const { username, password } = req.body || {};
+  await new Promise((resolve, reject) =>
+    req.session.regenerate((err) => (err ? reject(err) : resolve()))
+  );
+  req.session.userId = user.id;
+  await writeAudit(user.id, "login", "User", user.id, {});
+  res.json({ user: publicUser(user) });
+}));
 
-  if (!username || !password) {
-    return res.status(400).json({ error: "username and password are required" });
-  }
-
-  const user = await prisma.user.findUnique({
-    where: { username: String(username).trim() },
-  });
-
-  if (!user || !user.isActive) {
-    return res.status(401).json({ error: "Invalid username or password" });
-  }
-
-  const ok = await comparePassword(String(password), user.passwordHash);
-  if (!ok) {
-    return res.status(401).json({ error: "Invalid username or password" });
-  }
-
-  // Persist identity in the session (memory store for dev).
-  req.session.regenerate((err) => {
-    if (err) {
-      console.error("session.regenerate error:", err);
-      return res.status(500).json({ error: "Failed to establish session" });
-    }
-    req.session.userId = user.id;
-    req.session.user = {
-      id: user.id,
-      username: user.username,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      role: user.role,
-      isActive: user.isActive,
-      doctorId: user.doctorId,
-    };
-    res.json({ user: currentUser(req) });
+router.post("/logout", (req, res) => {
+  req.session.destroy(() => {
+    res.clearCookie("connect.sid");
+    res.json({ ok: true });
   });
 });
 
-router.get("/me", requireAuth, async (req, res) => {
-  const user = await prisma.user.findUnique({
-    where: { id: req.session.userId },
-    select: {
-      id: true,
-      username: true,
-      firstName: true,
-      lastName: true,
-      role: true,
-      isActive: true,
-      doctorId: true,
-    },
-  });
-
-  if (!user) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
-
-  res.json({ user });
+router.get("/me", requireAuth, (req, res) => {
+  res.json({ user: publicUser(req.user) });
 });
 
 module.exports = router;

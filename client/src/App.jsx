@@ -1,134 +1,87 @@
-import { useMemo, useEffect, useState } from "react";
-import { setLocale, t } from "./i18n.js";
-import { ToastProvider } from "./toast.jsx";
-import { PERMISSIONS } from "./constants.js";
-import Login from "./components/Login.jsx";
-import DailyView from "./components/DailyView.jsx";
-import PatientsPage from "./components/PatientsPage.jsx";
-import UsersPage from "./components/UsersPage.jsx";
+import { Component, useState } from "react";
+import { I18nProvider, useI18n } from "./i18n.jsx";
+import { ToastProvider, Spinner } from "./ui.jsx";
+import { AuthProvider, useAuth } from "./auth.jsx";
+import { canSee } from "./permissions.js";
 import TopBar from "./components/TopBar.jsx";
-import Spinner from "./components/Spinner.jsx";
+import LoginPage from "./pages/LoginPage.jsx";
+import SchedulePage from "./pages/SchedulePage.jsx";
+import PatientsPage from "./pages/PatientsPage.jsx";
+import StaffPage from "./pages/StaffPage.jsx";
+import AuditPage from "./pages/AuditPage.jsx";
 
-export default function App() {
-  window.__appStart = true;
-  const [backend, setBackend] = useState(null);
-  const [user, setUser] = useState(null);
-  const [locale, setLocaleState] = useState(() => {
-    const saved = localStorage.getItem("clinic_locale");
-    return saved === "tr" ? "tr" : "en";
-  });
-  const [page, setPage] = useState("daily");
-  const [busy, setBusy] = useState(true);
+const PAGES = [
+  { key: "schedule", labelKey: "nav.schedule", Component: SchedulePage, allowed: canSee.schedule },
+  { key: "patients", labelKey: "nav.patients", Component: PatientsPage, allowed: canSee.patients },
+  { key: "staff", labelKey: "nav.staff", Component: StaffPage, allowed: canSee.staff },
+  { key: "audit", labelKey: "nav.audit", Component: AuditPage, allowed: canSee.audit },
+];
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const m = await import("./api.js");
-        const api = await m.default;
-        if (cancelled) return;
-        setBackend(api);
-        const saved = localStorage.getItem("clinic_session");
-        if (saved) {
-          try {
-            setUser(JSON.parse(saved));
-          } catch {
-            /* malformed session */
-          }
-        }
-      } catch (err) {
-        if (!cancelled) setBackend(null);
-      } finally {
-        if (!cancelled) setBusy(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    setLocale(locale);
-  }, [locale]);
-
-  const perms = useMemo(() => ({
-    canEditAppointment: PERMISSIONS.editAppointment(user?.role),
-    canManagePatients: PERMISSIONS.managePatients(user?.role),
-    canManageUsers: PERMISSIONS.manageUsers(user?.role),
-  }), [user?.role]);
-
-  if (busy) {
-    return (
-      <div className="screen-scaler">
-        <div className="card">
-          <Spinner />
+/** A failing page shows a message instead of a blank screen. */
+class PageBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  componentDidCatch(error, info) {
+    console.error("Page error:", error, info);
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="fatal">
+          <h2>Something went wrong / Bir hata oluştu</h2>
+          <p className="muted">{String(this.state.error.message)}</p>
+          <button className="btn btn--primary" onClick={() => window.location.reload()}>
+            Reload / Yenile
+          </button>
         </div>
-      </div>
-    );
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function Shell() {
+  const { user, ready } = useAuth();
+  const { t } = useI18n();
+  const [page, setPage] = useState("schedule");
+
+  if (!ready) {
+    return <div className="center"><Spinner /></div>;
+  }
+  if (!user) {
+    return <LoginPage />;
   }
 
-  if (!backend) {
-    return (
-      <div className="screen-scaler">
-        <div className="card">
-          <h2 className="error-title">{t("errorTitle")}</h2>
-          <p>{t("errorServer")}</p>
-        </div>
-      </div>
-    );
-  }
-
-  const doctors = backend.listDoctors ? backend.listDoctors() : [];
-  const patients = backend.listPatients ? backend.listPatients() : [];
-
-  const links = [
-    { key: "daily", label: t("pageDaily"), active: page === "daily", action: () => setPage("daily") },
-  ];
-  if (perms.canManagePatients) {
-    links.push({ key: "patients", label: t("patients"), active: page === "patients", action: () => setPage("patients") });
-  }
-  if (perms.canManageUsers) {
-    links.push({ key: "users", label: t("users"), active: page === "users", action: () => setPage("users") });
-  }
+  const available = PAGES.filter((p) => p.allowed(user.role));
+  const current = available.find((p) => p.key === page) || available[0];
+  const CurrentPage = current.Component;
 
   return (
-    <ToastProvider>
-      {!user ? (
-        <Login onLogin={setUser} />
-      ) : (
-        <div className="app">
-          <TopBar
-            user={user}
-            locale={locale}
-            onLocaleChange={setLocaleState}
-            onLogout={() => setUser(null)}
-          />
+    <div className="app">
+      <TopBar pages={available} current={current.key} onNavigate={setPage} />
+      <main className="main">
+        <PageBoundary key={current.key}>
+          <CurrentPage />
+        </PageBoundary>
+      </main>
+      <footer className="app-footer">{t("app.name")} · {t("app.tagline")}</footer>
+    </div>
+  );
+}
 
-          <nav className="subnav">
-            {links.map((l) => (
-              <button
-                key={l.key}
-                className={`subnav__link${l.active ? " subnav__link--active" : ""}`}
-                onClick={l.action}
-              >
-                {l.label}
-              </button>
-            ))}
-          </nav>
-
-          <main className="main">
-            {page === "daily" && <DailyView backend={backend} user={user} perms={perms} doctors={doctors} patients={patients} />}
-            {page === "patients" && <PatientsPage backend={backend} user={user} perms={perms} />}
-            {page === "users" && <UsersPage backend={backend} user={user} perms={perms} />}
-          </main>
-
-          <footer className="app-footer">
-            <span>{t("appName")}</span>
-            <span>·</span>
-            <span>{t("appTagline")}</span>
-          </footer>
-        </div>
-      )}
-    </ToastProvider>
+export default function App() {
+  return (
+    <I18nProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <Shell />
+        </AuthProvider>
+      </ToastProvider>
+    </I18nProvider>
   );
 }

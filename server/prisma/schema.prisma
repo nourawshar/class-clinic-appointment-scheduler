@@ -1,3 +1,6 @@
+// Class Clinic — database schema (PostgreSQL via Prisma).
+// Apply with: npx prisma db push   (then: npm run seed)
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -16,11 +19,11 @@ enum Role {
 }
 
 enum AppointmentType {
-  randevu
-  muayene
-  tedavi
-  cerrahi
-  prova
+  randevu   // appointment
+  muayene   // check-up
+  tedavi    // treatment
+  cerrahi   // surgery
+  prova     // trial / fitting
   implant
 }
 
@@ -41,63 +44,75 @@ enum AuditAction {
   update
   delete
   statusChange
+  login
 }
 
 model User {
-  id           String    @id @default(cuid())
-  username     String    @unique
+  id           String   @id @default(cuid())
+  username     String   @unique
   passwordHash String
   firstName    String
   lastName     String
   role         Role
+  // Doctor and assistant accounts are linked to the doctor they work with.
   doctorId     String?
-  doctor       Doctor?   @relation(fields: [doctorId], references: [id])
-  isActive     Boolean   @default(true)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  doctor       Doctor?  @relation(fields: [doctorId], references: [id])
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   auditLogs AuditLog[]
 }
 
 model Doctor {
-  id         String   @id @default(cuid())
-  firstName  String
-  lastName   String
-  isActive   Boolean  @default(true)
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  firstName String
+  lastName  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
+  users        User[]
   appointments Appointment[]
-  users      User[]
 }
 
 model Patient {
-  id         String   @id @default(cuid())
-  name       String
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  appointments Appointment[]
 }
 
 model Appointment {
-  id                String    @id @default(cuid())
-  doctorId          String
-  doctor            Doctor    @relation(fields: [doctorId], references: [id])
-  patientName       String
-  date              String
-  startTime         String
-  durationMinutes   Int
-  type              AppointmentType
-  status            AppointmentStatus @default(pending)
-  note              String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id              String            @id @default(cuid())
+  doctorId        String
+  doctor          Doctor            @relation(fields: [doctorId], references: [id])
+  patientId       String
+  patient         Patient           @relation(fields: [patientId], references: [id])
+  // Plain values so "same doctor, same day, overlapping time" is a simple check.
+  date            String            // YYYY-MM-DD
+  startTime       String            // HH:MM (24h)
+  startMinutes    Int               // minutes since 00:00 of that date
+  durationMinutes Int
+  type            AppointmentType   @default(randevu)
+  status          AppointmentStatus @default(pending)
+  note            String?
+  createdById     String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([date, doctorId])
 }
 
 model AuditLog {
-  id         String   @id @default(cuid())
-  userId     String
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         String      @id @default(cuid())
+  userId     String?
+  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   action     AuditAction
   entityType String
-  entityId   String
+  entityId   String?
   details    Json
-  createdAt  DateTime @default(now())
+  createdAt  DateTime    @default(now())
 }

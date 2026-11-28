@@ -1,20 +1,19 @@
 {
   "name": "class-clinic-appointment-scheduler-server",
   "version": "1.0.0",
-  "description": "Class Clinic Appointment Scheduler backend (Express + Prisma + PostgreSQL)",
+  "description": "Class Clinic Appointment Scheduler API (Express + Prisma + PostgreSQL)",
   "main": "src/index.js",
   "license": "MIT",
   "scripts": {
     "dev": "node src/index.js",
     "start": "node src/index.js",
     "seed": "node src/seed.js",
-    "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
-    "test": "node test/api.test.js"
+    "db:generate": "prisma generate",
+    "test": "node --test test/api.test.js"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18"
   },
   "dependencies": {
     "@prisma/client": "^6.6.0",

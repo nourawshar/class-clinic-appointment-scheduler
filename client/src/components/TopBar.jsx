@@ -1,49 +1,45 @@
-// Class Clinic — top bar (brand, date nav handled by DailyView, actions).
-import { t } from "../i18n.js";
-import { locales } from "../i18n.js";
+import { useI18n } from "../i18n.jsx";
+import { useAuth } from "../auth.jsx";
+import LangSwitch from "./LangSwitch.jsx";
 
-function initials(user) {
-  if (!user) return "";
-  const parts = String(user.name || user.username || "").split(" ");
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return String(user.username || "").slice(0, 2).toUpperCase();
-}
+export default function TopBar({ pages, current, onNavigate }) {
+  const { t } = useI18n();
+  const { user, signOut } = useAuth();
 
-export default function TopBar({ user, locale, onLocaleChange, onLogout }) {
   return (
     <header className="topbar">
       <div className="topbar__inner">
-        <div className="topbar__brand">
-          <span className="topbar__logo" aria-hidden="true"></span>
-          <div className="topbar__title">
-            <h1>{t("appName")}</h1>
-            <p>{t("appTagline")}</p>
+        <div className="brand">
+          <span className="brand__mark" aria-hidden="true">CC</span>
+          <div className="brand__text">
+            <strong>{t("app.name")}</strong>
+            <span>{t("app.tagline")}</span>
           </div>
         </div>
 
-        <div className="topbar__actions">
-          <div className="topbar__lang">
-            <label htmlFor="lang-toggle">{t("language")}</label>
-            <select
-              id="lang-toggle"
-              value={locale}
-              onChange={(e) => onLocaleChange(e.target.value)}
+        <nav className="nav" aria-label="Main">
+          {pages.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              className={`nav__link${p.key === current ? " nav__link--active" : ""}`}
+              aria-current={p.key === current ? "page" : undefined}
+              onClick={() => onNavigate(p.key)}
             >
-              {locales().map((l) => (
-                <option key={l} value={l}>
-                  {l === "en" ? "English" : "Türkçe"}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="topbar__user">
-            <span className="topbar__avatar">{initials(user)}</span>
-            <span className="topbar__uname">{user.username}</span>
-            <button className="btn btn--ghost btn--sm" onClick={onLogout}>
-              {t("logout")}
+              {t(p.labelKey)}
             </button>
+          ))}
+        </nav>
+
+        <div className="topbar__right">
+          <LangSwitch />
+          <div className="whoami">
+            <span className="whoami__name">{user.firstName} {user.lastName}</span>
+            <span className="tag">{t(`role.${user.role}`)}</span>
           </div>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={signOut}>
+            {t("auth.signOut")}
+          </button>
         </div>
       </div>
     </header>

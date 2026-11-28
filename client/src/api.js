@@ -1,57 +1,66 @@
-// Class Clinic — unified API backend object.
-//
-// Every component imports the named functions from "./api.js". At load time the
-// correct implementation (mock in-memory OR real HTTP fetch) is chosen and a
-// single object with functions + data-access helpers is exported.
-//
-// Mock mode: data lists reflect the live in-memory store (doctors, patients,
-// appointments, users that were added/edited during the session).
-// Real mode: data lists fall back to the repo seeds until the real backend is up.
+// Thin client for the API. Every call goes through /api (proxied to the server
+// in development). Errors are ApiError objects with a machine-readable `code`.
+export class ApiError extends Error {
+  constructor(status, code, message, details = {}) {
+    super(message || code);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
 
-import { API_BASE, MOCK_MODE } from "./config.js";
-import * as realMod from "./api-real.js";
-import * as mockMod from "./mockApi.js";
-import { SEED_DOCTORS, SEED_PATIENTS } from "./mockData.js";
+async function request(method, path, body) {
+  let res;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "NETWORK", "Cannot reach the server");
+  }
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, data?.code || "SERVER_ERROR", data?.error, data || {});
+  }
+  return data;
+}
 
-const endpoint = MOCK_MODE ? mockMod : realMod;
+function query(params) {
+  const usable = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "");
+  return usable.length ? `?${new URLSearchParams(usable).toString()}` : "";
+}
 
-const backend = {
-  // Endpoint functions (identical surface every implementation).
-  login: endpoint.login,
-  getAppointmentsForDate: endpoint.getAppointmentsForDate,
-  createAppointment: endpoint.createAppointment,
-  updateAppointment: endpoint.updateAppointment,
-  deleteAppointment: endpoint.deleteAppointment,
-  getPatients: endpoint.getPatients,
-  createPatient: endpoint.createPatient,
-  updatePatient: endpoint.updatePatient,
-  deletePatient: endpoint.deletePatient,
-  getUsers: endpoint.getUsers,
-  createUser: endpoint.createUser,
-  updateUser: endpoint.updateUser,
-  deleteUser: endpoint.deleteUser,
-  reset: endpoint.reset || (() => {}),
+export const api = {
+  me: () => request("GET", "/me"),
+  login: (username, password) => request("POST", "/login", { username, password }),
+  logout: () => request("POST", "/logout"),
 
-  // Data access (live in mock; seed fallback in real until the real backend).
-  listDoctors: endpoint.listDoctors || (() => SEED_DOCTORS),
-  listPatients: endpoint.listPatients || (() => SEED_PATIENTS),
+  appointments: (date) => request("GET", `/appointments${query({ date })}`),
+  createAppointment: (body) => request("POST", "/appointments", body),
+  updateAppointment: (id, body) => request("PUT", `/appointments/${id}`, body),
+  setAppointmentStatus: (id, status) => request("PATCH", `/appointments/${id}/status`, { status }),
+  deleteAppointment: (id) => request("DELETE", `/appointments/${id}`),
+
+  doctors: (all = false) => request("GET", `/doctors${all ? "?all=1" : ""}`),
+  createDoctor: (body) => request("POST", "/doctors", body),
+  updateDoctor: (id, body) => request("PUT", `/doctors/${id}`, body),
+
+  patients: () => request("GET", "/patients"),
+  createPatient: (body) => request("POST", "/patients", body),
+  updatePatient: (id, body) => request("PUT", `/patients/${id}`, body),
+  deletePatient: (id) => request("DELETE", `/patients/${id}`),
+
+  users: () => request("GET", "/users"),
+  createUser: (body) => request("POST", "/users", body),
+  updateUser: (id, body) => request("PUT", `/users/${id}`, body),
+
+  audit: (limit = 200) => request("GET", `/audit${query({ limit })}`),
 };
-
-export const login = backend.login;
-export const getAppointmentsForDate = backend.getAppointmentsForDate;
-export const createAppointment = backend.createAppointment;
-export const updateAppointment = backend.updateAppointment;
-export const deleteAppointment = backend.deleteAppointment;
-export const getPatients = backend.getPatients;
-export const createPatient = backend.createPatient;
-export const updatePatient = backend.updatePatient;
-export const deletePatient = backend.deletePatient;
-export const getUsers = backend.getUsers;
-export const createUser = backend.createUser;
-export const updateUser = backend.updateUser;
-export const deleteUser = backend.deleteUser;
-export const reset = backend.reset;
-export const listDoctors = backend.listDoctors;
-export const listPatients = backend.listPatients;
-
-export default backend;

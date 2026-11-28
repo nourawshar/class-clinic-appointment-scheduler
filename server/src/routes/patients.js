@@ -1,79 +1,56 @@
-// server/src/routes/patients.js
-//
-// Role-scoped patient CRUD (coordinator + admin only; 403 otherwise)
-//   GET    /api/patients
-//   POST   /api/patients
-//   PUT    /api/patients/:id
-
+// Patients: coordinator and admin only. A patient has a name.
 const express = require("express");
 const prisma = require("../db");
 const { requireRole } = require("../middleware/auth");
-const { auditCreate, auditUpdate } = require("../utils/audit");
-const { sanitizeText } = require("../utils/validate");
+const { fail, wrap } = require("../http");
+const { text } = require("../utils/validate");
+const { writeAudit } = require("../utils/audit");
 
-const router = new express.Router();
+const router = express.Router();
+const canManage = requireRole("admin", "coordinator");
 
-/** Co-ordinator + admin only. */
-function adminOnly() {
-  return requireRole("coordinator", "admin");
-}
-
-router.get("/patients", adminOnly(), async (req, res) => {
-  try {
-    const patients = await prisma.patient.findMany({
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        name: true,
-        createdAt: true,
-      },
-    });
-    res.json({ patients });
-  } catch (err) {
-    console.error("GET /api/patients error:", err);
-    res.status(500).json({ error: "Failed to list patients" });
-  }
-});
-
-router.post("/patients", adminOnly(), async (req, res) => {
-  const { name } = req.body || {};
-  if (!name || !String(name).trim()) {
-    return res.status(400).json({ error: "name is required" });
-  }
-  const patient = await prisma.patient.create({
-    data: { name: sanitizeText(name) },
+router.get("/patients", canManage, wrap(async (req, res) => {
+  const q = String(req.query.q ?? "").trim();
+  const patients = await prisma.patient.findMany({
+    where: q ? { name: { contains: q, mode: "insensitive" } } : {},
+    orderBy: { name: "asc" },
     select: { id: true, name: true, createdAt: true },
   });
-  await auditCreate(req, "Patient", patient.id, { name: patient.name });
-  res.status(201).json({ patient });
-});
+  res.json({ patients });
+}));
 
-router.put("/patients/:id", adminOnly(), async (req, res) => {
-  const { name } = req.body || {};
+router.post("/patients", canManage, wrap(async (req, res) => {
+  const name = text(req.body?.name, "name");
+  const patient = await prisma.patient.create({ data: { name }, select: { id: true, name: true, createdAt: true } });
+  await writeAudit(req.user.id, "create", "Patient", patient.id, { name });
+  res.status(201).json({ patient });
+}));
+
+router.put("/patients/:id", canManage, wrap(async (req, res) => {
+  const existing = await prisma.patient.findUnique({ where: { id: req.params.id } });
+  if (!existing) fail(404, "NOT_FOUND", "Patient not found");
+  const name = text(req.body?.name, "name");
+  const patient = await prisma.patient.update({
+    where: { id: existing.id },
+    data: { name },
+    select: { id: true, name: true, createdAt: true },
+  });
+  await writeAudit(req.user.id, "update", "Patient", patient.id, { name: `${existing.name}→${name}` });
+  res.json({ patient });
+}));
+
+router.delete("/patients/:id", canManage, wrap(async (req, res) => {
   const existing = await prisma.patient.findUnique({
     where: { id: req.params.id },
+    include: { _count: { select: { appointments: true } } },
   });
-  if (!existing) {
-    return res.status(404).json({ error: "Patient not found" });
+  if (!existing) fail(404, "NOT_FOUND", "Patient not found");
+  if (existing._count.appointments > 0) {
+    fail(409, "PATIENT_HAS_APPOINTMENTS", "This patient has appointments and cannot be deleted");
   }
-
-  const nextName = name !== undefined ? String(name).trim() : existing.name;
-
-  const updated = await prisma.patient.update({
-    where: { id: req.params.id },
-    data: { name: nextName },
-    select: { id: true, name: true, createdAt: true },
-  });
-
-  const changes = {};
-  if (existing.name !== nextName) {
-    changes.name = `${existing.name}→${nextName}`;
-  }
-  if (Object.keys(changes).length === 0) {
-    return res.json({ patient: updated });
-  }
-  await auditUpdate(req, "Patient", existing.id, changes);
-  res.json({ patient: updated });
-});
+  await prisma.patient.delete({ where: { id: existing.id } });
+  await writeAudit(req.user.id, "delete", "Patient", existing.id, { name: existing.name });
+  res.json({ ok: true });
+}));
 
 module.exports = router;
