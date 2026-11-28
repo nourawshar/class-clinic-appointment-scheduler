@@ -6,7 +6,7 @@ import { fullName } from "../format.js";
 export default function FilterBar({ filters, onChange, onClear, doctors, showDoctor }) {
   const { t } = useI18n();
   const rangeMode = Boolean(filters.from && filters.to);
-  const active = ["from", "to", "doctorId", "patient", "type", "status", "timeFrom", "timeTo"].some((k) => filters[k]);
+  const active = ["from", "to", "doctorId", "patient", "protocol", "type", "status", "timeFrom", "timeTo"].some((k) => filters[k]);
 
   return (
     <section className="filters" aria-label={t("filter.title")}>
@@ -37,6 +37,10 @@ export default function FilterBar({ filters, onChange, onClear, doctors, showDoc
         <label className="filter filter--wide">
           <span>{t("filter.patient")}</span>
           <input className="input" type="search" value={filters.patient} placeholder={t("filter.patient")} onChange={(e) => onChange("patient", e.target.value)} />
+        </label>
+        <label className="filter">
+          <span>{t("filter.protocol")}</span>
+          <input className="input" type="search" value={filters.protocol} placeholder={t("filter.protocol")} onChange={(e) => onChange("protocol", e.target.value)} />
         </label>
         <label className="filter">
           <span>{t("filter.type")}</span>

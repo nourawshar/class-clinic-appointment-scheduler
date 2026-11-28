@@ -23,7 +23,7 @@ const router = express.Router();
 
 const include = {
   doctor: { select: { id: true, firstName: true, lastName: true } },
-  patient: { select: { id: true, name: true } },
+  patient: { select: { id: true, name: true, lastName: true, protocolNo: true } },
 };
 
 /** Two appointments clash when they share a doctor and day and their time ranges overlap. */
@@ -74,8 +74,17 @@ router.get("/appointments", requireAuth, wrap(async (req, res) => {
   if (q.doctorId) where.doctorId = String(q.doctorId);
   if (q.type) where.type = oneOf(String(q.type), APPOINTMENT_TYPES, "type", "INVALID_TYPE");
   if (q.status) where.status = oneOf(String(q.status), APPOINTMENT_STATUSES, "status", "INVALID_STATUS");
-  const patientText = String(q.patient ?? "").trim();
-  if (patientText) where.patient = { name: { contains: patientText, mode: "insensitive" } };
+  // Patient filters: every word must match the name or surname; protocol is matched on its own.
+  const words = String(q.patient ?? "").trim().split(/\s+/).filter(Boolean);
+  const patientAnd = words.map((w) => ({
+    OR: [
+      { name: { contains: w, mode: "insensitive" } },
+      { lastName: { contains: w, mode: "insensitive" } },
+    ],
+  }));
+  const protocol = String(q.protocol ?? "").trim();
+  if (protocol) patientAnd.push({ protocolNo: { contains: protocol, mode: "insensitive" } });
+  if (patientAnd.length) where.patient = { AND: patientAnd };
 
   // Doctor and assistant accounts only ever see their own doctor.
   if (["doctor", "assistant"].includes(req.user.role)) {

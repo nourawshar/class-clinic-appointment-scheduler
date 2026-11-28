@@ -8,6 +8,7 @@ import { useAuth } from "../auth.jsx";
 import { useToast, Modal, Field, ErrorBanner } from "../ui.jsx";
 import { can, APPOINTMENT_TYPES, APPOINTMENT_STATUSES } from "../permissions.js";
 import { fullName } from "../format.js";
+import PatientPicker from "./PatientPicker.jsx";
 
 export default function AppointmentModal({ mode, appointment, doctors, date, prefill, onClose, onChanged }) {
   const { t } = useI18n();
@@ -43,7 +44,6 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
   );
 
   const [patients, setPatients] = useState([]);
-  const [patientQuery, setPatientQuery] = useState("");
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -56,18 +56,12 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
       .catch((err) => setFormError(errorMessage(err, t)));
   }, [editable, t]);
 
-  // The list always contains the patient already on this appointment,
-  // so the selection never disappears when the search changes.
-  const patientOptions = useMemo(() => {
-    const q = patientQuery.trim().toLowerCase();
-    let list = q ? patients.filter((p) => p.name.toLowerCase().includes(q)) : patients;
-    const current = appointment?.patient;
-    if (form.patientId && !list.some((p) => p.id === form.patientId)) {
-      const selected = patients.find((p) => p.id === form.patientId) || (current?.id === form.patientId ? current : null);
-      if (selected) list = [selected, ...list];
-    }
+  // The current patient is always in the picker, even if the list has not loaded yet.
+  const pickerPatients = useMemo(() => {
+    const list = [...patients];
+    if (appointment?.patient && !list.some((p) => p.id === appointment.patient.id)) list.push(appointment.patient);
     return list;
-  }, [patients, patientQuery, form.patientId, appointment]);
+  }, [patients, appointment]);
 
   const doctorOptions = useMemo(() => {
     const list = [...doctors];
@@ -157,7 +151,6 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
   };
 
   const title = isNew ? t("appt.new") : editable ? t("appt.edit") : t("appt.details");
-  const selectedPatient = patientOptions.find((p) => p.id === form.patientId);
 
   const footer = editable ? (
     <>
@@ -183,12 +176,7 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
 
       <form id="appt-form" className="form-grid" onSubmit={submit} noValidate>
         <Field label={t("appt.doctor")} error={errors.doctorId} full>
-          <select
-            className="input"
-            value={form.doctorId}
-            disabled={!editable}
-            onChange={(e) => set("doctorId", e.target.value)}
-          >
+          <select className="input" value={form.doctorId} disabled={!editable} onChange={(e) => set("doctorId", e.target.value)}>
             <option value="">{t("appt.doctorPick")}</option>
             {doctorOptions.map((d) => (
               <option key={d.id} value={d.id}>{fullName(d)}</option>
@@ -196,59 +184,23 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
           </select>
         </Field>
 
-        <div className={`field field--full${errors.patientId ? " field--error" : ""}`}>
+        <div className="field field--full">
           <span className="field__label">{t("appt.patient")}</span>
-          {editable && (
-            <input
-              className="input"
-              type="search"
-              aria-label={t("appt.patientSearch")}
-              placeholder={t("appt.patientSearch")}
-              value={patientQuery}
-              onChange={(e) => setPatientQuery(e.target.value)}
-            />
-          )}
-          <div className="patient-picker" role="listbox" aria-label={t("appt.patient")}>
-            {patientOptions.map((p) => {
-              const on = p.id === form.patientId;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="option"
-                  aria-selected={on}
-                  disabled={!editable}
-                  className={`patient-option${on ? " patient-option--on" : ""}`}
-                  onClick={() => set("patientId", p.id)}
-                >
-                  {p.name}
-                </button>
-              );
-            })}
-          </div>
-          {editable && patientOptions.length === 0 && <span className="hint">{t("appt.patientNone")}</span>}
-          {selectedPatient && <span className="hint">{t("appt.patientSelected", { name: selectedPatient.name })}</span>}
-          {errors.patientId && <span className="field__error">{errors.patientId}</span>}
+          <PatientPicker
+            patients={pickerPatients}
+            value={form.patientId}
+            disabled={!editable}
+            error={errors.patientId}
+            onChange={(id) => set("patientId", id)}
+          />
         </div>
 
         <Field label={t("appt.date")} error={errors.date}>
-          <input
-            className="input"
-            type="date"
-            value={form.date}
-            disabled={!editable}
-            onChange={(e) => set("date", e.target.value)}
-          />
+          <input className="input" type="date" value={form.date} disabled={!editable} onChange={(e) => set("date", e.target.value)} />
         </Field>
 
         <Field label={t("appt.start")} error={errors.startTime}>
-          <input
-            className="input"
-            type="time"
-            value={form.startTime}
-            disabled={!editable}
-            onChange={(e) => set("startTime", e.target.value)}
-          />
+          <input className="input" type="time" value={form.startTime} disabled={!editable} onChange={(e) => set("startTime", e.target.value)} />
         </Field>
 
         <Field label={t("appt.duration")} error={errors.durationMinutes}>

@@ -77,8 +77,11 @@ model Doctor {
 }
 
 model Patient {
-  id        String   @id @default(cuid())
-  name      String
+  id         String   @id @default(cuid())
+  name       String
+  lastName   String?
+  // Protocol number from the clinic's ERP program. Uniqueness is checked by the API.
+  protocolNo String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

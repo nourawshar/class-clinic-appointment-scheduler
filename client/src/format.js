@@ -37,3 +37,16 @@ export const initials = (person) =>
   `${person.firstName?.[0] || ""}${person.lastName?.[0] || ""}`.toUpperCase();
 
 export const dateLocaleOf = (locale) => (locale === "tr" ? "tr-TR" : "en-GB");
+
+/** "Name Surname" for display. Older patients may have no surname yet. */
+export const patientLabel = (p) => [p.name, p.lastName].filter(Boolean).join(" ");
+
+/** Every word typed must appear in the name, surname or protocol number. */
+export function matchesPatient(p, query) {
+  const words = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const haystack = `${p.name} ${p.lastName || ""} ${p.protocolNo || ""}`.toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}
+
+export const patientInitials = (p) => `${p.name?.[0] || ""}${p.lastName?.[0] || ""}`.toUpperCase();

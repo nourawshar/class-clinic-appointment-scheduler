@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useI18n, errorMessage } from "../i18n.jsx";
 import { Modal, Spinner, ErrorBanner } from "../ui.jsx";
-import { todayISO, fullName, addMinutes, dateLocaleOf } from "../format.js";
+import { todayISO, fullName, addMinutes, dateLocaleOf, patientLabel } from "../format.js";
 
 export default function PatientHistory({ patient, locale, onClose }) {
   const { t, locale: currentLocale } = useI18n();
@@ -44,7 +44,7 @@ export default function PatientHistory({ patient, locale, onClose }) {
   );
 
   return (
-    <Modal title={`${t("history.title")}: ${patient.name}`} onClose={onClose}>
+    <Modal title={`${t("history.title")}: ${patientLabel(patient)}`} onClose={onClose}>
       <ErrorBanner message={error} />
       {!data && !error && <div className="center"><Spinner /></div>}
       {data && (

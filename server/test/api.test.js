@@ -66,7 +66,7 @@ before(async () => {
   ctx.assistant = client(); assert.equal((await ctx.assistant.login(ctx.users.assistant, "secret123")).status, 200);
   ctx.translator = client(); assert.equal((await ctx.translator.login(ctx.users.translator, "secret123")).status, 200);
 
-  ctx.patient = (await ctx.coord.post("/patients", { name: `${MARK} Patient ${RUN}` })).data.patient;
+  ctx.patient = (await ctx.coord.post("/patients", { name: `${MARK} Patient ${RUN}`, lastName: "Tester" })).data.patient;
 });
 
 test("health reports the database as connected", async () => {
@@ -88,12 +88,12 @@ test("protected routes need a session", async () => {
 });
 
 test("patients: coordinator can add and list, doctor cannot", async () => {
-  assert.equal((await ctx.coord.post("/patients", { name: `  ${MARK}   New   Person ${RUN} ` })).status, 201);
+  assert.equal((await ctx.coord.post("/patients", { name: `  ${MARK}   New   Person ${RUN} `, lastName: "Tester" })).status, 201);
   const list = await ctx.coord.get(`/patients?q=${encodeURIComponent(MARK + " ")}`);
   assert.equal(list.status, 200);
   assert.ok(list.data.patients.some((p) => p.name.includes(MARK)));
   assert.equal((await ctx.doctor.get("/patients")).status, 403);
-  assert.equal((await ctx.doctor.post("/patients", { name: "X" })).status, 403);
+  assert.equal((await ctx.doctor.post("/patients", { name: "X", lastName: "Y" })).status, 403);
 });
 
 test("appointments: coordinator creates; overlap on same doctor is a conflict", async () => {
@@ -317,6 +317,55 @@ test("history: summary matches the visits, and no-shows are counted", async () =
 test("history: unknown patient is 404; doctor accounts cannot read history", async () => {
   assert.equal((await ctx.coord.get("/patients/does-not-exist/history")).status, 404);
   assert.equal((await ctx.doctor.get(`/patients/${ctx.patient.id}/history`)).status, 403);
+});
+
+test("patients: surname is required when adding a patient", async () => {
+  const r = await ctx.coord.post("/patients", { name: `${MARK} NoSurname ${RUN}` });
+  assert.equal(r.status, 400);
+  assert.equal(r.data.code, "REQUIRED_FIELD");
+  assert.equal(r.data.field, "lastName");
+});
+
+test("patients: protocol number is unique and optional", async () => {
+  const proto = `PRT-${RUN}`;
+  const first = await ctx.coord.post("/patients", { name: `${MARK} Proto A ${RUN}`, lastName: "One", protocolNo: ` ${proto} ` });
+  assert.equal(first.status, 201);
+  assert.equal(first.data.patient.protocolNo, proto);
+  const dup = await ctx.coord.post("/patients", { name: `${MARK} Proto B ${RUN}`, lastName: "Two", protocolNo: proto });
+  assert.equal(dup.status, 409);
+  assert.equal(dup.data.code, "PROTOCOL_TAKEN");
+  const noProto = await ctx.coord.post("/patients", { name: `${MARK} NoProto ${RUN}`, lastName: "Three" });
+  assert.equal(noProto.status, 201);
+  assert.equal(noProto.data.patient.protocolNo, null);
+  // editing a patient to keep their own protocol is fine
+  const keep = await ctx.coord.put(`/patients/${first.data.patient.id}`, { name: `${MARK} Proto A ${RUN}`, lastName: "One", protocolNo: proto });
+  assert.equal(keep.status, 200);
+});
+
+test("patients: search matches name, surname and protocol; every word must match", async () => {
+  const proto = `SRCH-${RUN}`;
+  await ctx.coord.post("/patients", { name: `${MARK} Layla ${RUN}`, lastName: "Kaya", protocolNo: proto });
+  const bySurname = await ctx.coord.get(`/patients?q=${encodeURIComponent("kaya " + MARK)}`);
+  assert.ok(bySurname.data.patients.some((p) => p.protocolNo === proto));
+  const byProtocol = await ctx.coord.get(`/patients?q=${encodeURIComponent(proto)}`);
+  assert.equal(byProtocol.data.patients.length, 1);
+  const mismatch = await ctx.coord.get(`/patients?q=${encodeURIComponent("kaya zzz-nomatch")}`);
+  assert.equal(mismatch.data.patients.length, 0);
+});
+
+test("schedule: filters by surname words and by protocol number", async () => {
+  const proto = `FLT-${RUN}`;
+  const made = await ctx.coord.post("/patients", { name: `${MARK} Omar ${RUN}`, lastName: "Hadid", protocolNo: proto });
+  const booked = await ctx.coord.post("/appointments", {
+    doctorId: ctx.docA.id, patientId: made.data.patient.id, date: DAY, startTime: "15:00",
+    durationMinutes: 30, type: "randevu", status: "pending",
+  });
+  assert.equal(booked.status, 201);
+  const bySurname = await ctx.coord.get(`/appointments?date=${DAY}&patient=${encodeURIComponent("omar hadid")}`);
+  assert.ok(bySurname.data.appointments.some((a) => a.id === booked.data.appointment.id));
+  const byProto = await ctx.coord.get(`/appointments?date=${DAY}&protocol=${encodeURIComponent(proto)}`);
+  assert.equal(byProto.data.appointments.length, 1);
+  assert.equal(byProto.data.appointments[0].patient.protocolNo, proto);
 });
 
 after(async () => {

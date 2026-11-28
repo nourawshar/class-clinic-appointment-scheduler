@@ -1,7 +1,7 @@
 // Vertical timeline: one column per doctor, time runs down the left side.
 // Reserved time is a colored block; empty space is free and can be booked.
 import { useI18n } from "../i18n.jsx";
-import { fullName, initials, todayISO } from "../format.js";
+import { fullName, initials, todayISO, patientLabel } from "../format.js";
 import { SLOT_MIN, SLOT_H, COL_MIN_W, layoutLanes, hhmm } from "../timeline.js";
 
 export default function DayTimeline({ rows, range, date, canBook, onOpen, onBook }) {
@@ -88,13 +88,13 @@ function Block({ item, lane, lanes, range, onOpen }) {
       type="button"
       className={`tl__block tlv__block tl__block--${item.type}${canceled ? " tl__block--canceled" : ""}`}
       style={{ top, height: Math.max(h, 20), left: `calc(${lane * share}% + 3px)`, width: `calc(${share}% - 6px)` }}
-      title={`${item.startTime} · ${item.patient.name} · ${t(`type.${item.type}`)} · ${t(`status.${item.status}`)}`}
+      title={`${item.startTime} · ${patientLabel(item.patient)} · ${t(`type.${item.type}`)} · ${t(`status.${item.status}`)}`}
       onClick={(e) => {
         e.stopPropagation();
         onOpen(item);
       }}
     >
-      <span className="tl__block-patient">{item.patient.name}</span>
+      <span className="tl__block-patient">{patientLabel(item.patient)}</span>
       {h >= 36 && (
         <span className="tl__block-meta">
           {item.startTime} · {t(`status.${item.status}`)}

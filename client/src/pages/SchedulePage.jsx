@@ -14,7 +14,7 @@ import DayTimeline from "../components/DayTimeline.jsx";
 import AppointmentList from "../components/AppointmentList.jsx";
 
 const initialFilters = () => ({
-  date: todayISO(), from: "", to: "", doctorId: "", patient: "", type: "", status: "", timeFrom: "", timeTo: "",
+  date: todayISO(), from: "", to: "", doctorId: "", patient: "", protocol: "", type: "", status: "", timeFrom: "", timeTo: "",
 });
 
 function useDebounced(value, ms) {
@@ -34,6 +34,7 @@ export default function SchedulePage() {
 
   const [filters, setFilters] = useState(initialFilters);
   const debouncedPatient = useDebounced(filters.patient, 300);
+  const debouncedProtocol = useDebounced(filters.protocol, 300);
   const [appointments, setAppointments] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -48,13 +49,14 @@ export default function SchedulePage() {
     const base = {
       doctorId: filters.doctorId,
       patient: debouncedPatient.trim(),
+      protocol: debouncedProtocol.trim(),
       type: filters.type,
       status: filters.status,
       timeFrom: filters.timeFrom,
       timeTo: filters.timeTo,
     };
     return JSON.stringify(rangeMode ? { ...base, from: filters.from, to: filters.to } : { ...base, date: filters.date });
-  }, [filters, debouncedPatient, rangeMode]);
+  }, [filters, debouncedPatient, debouncedProtocol, rangeMode]);
 
   useEffect(() => {
     let alive = true;

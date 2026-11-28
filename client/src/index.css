@@ -188,7 +188,7 @@ select.status { border-color: #d1d5db; background: #fff; cursor: pointer; }
 .filters { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .filters__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 @media (min-width: 720px) { .filters__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (min-width: 1040px) { .filters__grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } .filter--wide { grid-column: span 2; } }
+@media (min-width: 1040px) { .filters__grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } }
 .filter { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 0.8rem; font-weight: 600; color: #374151; }
 .filter .input { font-weight: 400; font-size: 0.9rem; padding: 7px 10px; }
 .filters__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -257,6 +257,24 @@ select.status { border-color: #d1d5db; background: #fff; cursor: pointer; }
 .stat--warn { border-color: #fca5a5; background: var(--danger-soft); }
 .stat--warn .stat__value { color: var(--danger); }
 .section-title { font-size: 0.95rem; margin: 6px 0 0; color: #374151; }
+
+/* ---------- Patient picker (combobox) ---------- */
+.pp { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.pp__input { width: 100%; }
+.pp__list { position: absolute; top: 100%; left: 0; right: 0; margin: 4px 0 0; padding: 6px; list-style: none; background: #fff; border: 1px solid #d1d5db; border-radius: 10px; box-shadow: 0 10px 24px rgba(16, 24, 40, 0.16); max-height: 280px; overflow-y: auto; z-index: 20; }
+.pp__item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.pp__item--active { background: #f0fdfa; }
+.pp__item-text { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.pp__item-text strong { overflow-wrap: anywhere; }
+.pp__empty { padding: 10px; color: var(--muted); font-size: 0.9rem; }
+.pp__hint { padding: 6px 10px 2px; font-size: 0.75rem; color: var(--muted); border-top: 1px solid var(--border); margin-top: 4px; list-style: none; }
+.pp__avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--primary-soft); color: var(--primary-dark); display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; }
+.pp__avatar--sm { width: 26px; height: 26px; font-size: 0.7rem; }
+.pp__chip { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #99f6e4; background: #f0fdfa; border-radius: 10px; }
+.pp__chip-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pp__chip-text strong { overflow-wrap: anywhere; }
+.pp__clear { background: #fff; border: 1px solid var(--border); border-radius: 50%; width: 28px; height: 28px; font-size: 1.1rem; line-height: 1; cursor: pointer; color: var(--muted); }
+.pp__clear:hover { color: var(--danger); border-color: #fca5a5; }
 
 /* ---------- Toasts & spinner ---------- */
 .toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 100; max-width: min(360px, calc(100vw - 32px)); }
