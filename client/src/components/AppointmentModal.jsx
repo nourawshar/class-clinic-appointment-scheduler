@@ -196,30 +196,40 @@ export default function AppointmentModal({ mode, appointment, doctors, date, onC
           </select>
         </Field>
 
-        <Field label={t("appt.patient")} error={errors.patientId} full>
+        <div className={`field field--full${errors.patientId ? " field--error" : ""}`}>
+          <span className="field__label">{t("appt.patient")}</span>
           {editable && (
             <input
               className="input"
               type="search"
+              aria-label={t("appt.patientSearch")}
               placeholder={t("appt.patientSearch")}
               value={patientQuery}
               onChange={(e) => setPatientQuery(e.target.value)}
             />
           )}
-          <select
-            className="listbox"
-            size={Math.min(6, Math.max(3, patientOptions.length))}
-            value={form.patientId}
-            disabled={!editable}
-            onChange={(e) => set("patientId", e.target.value)}
-          >
-            {patientOptions.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+          <div className="patient-picker" role="listbox" aria-label={t("appt.patient")}>
+            {patientOptions.map((p) => {
+              const on = p.id === form.patientId;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  disabled={!editable}
+                  className={`patient-option${on ? " patient-option--on" : ""}`}
+                  onClick={() => set("patientId", p.id)}
+                >
+                  {p.name}
+                </button>
+              );
+            })}
+          </div>
           {editable && patientOptions.length === 0 && <span className="hint">{t("appt.patientNone")}</span>}
           {selectedPatient && <span className="hint">{t("appt.patientSelected", { name: selectedPatient.name })}</span>}
-        </Field>
+          {errors.patientId && <span className="field__error">{errors.patientId}</span>}
+        </div>
 
         <Field label={t("appt.date")} error={errors.date}>
           <input
