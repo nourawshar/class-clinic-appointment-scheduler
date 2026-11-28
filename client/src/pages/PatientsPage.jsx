@@ -5,6 +5,7 @@ import { useI18n, errorMessage } from "../i18n.jsx";
 import { useToast, Spinner, ErrorBanner, Empty } from "../ui.jsx";
 import { dateLocaleOf } from "../format.js";
 import { useAuth } from "../auth.jsx";
+import PatientHistory from "../components/PatientHistory.jsx";
 
 export default function PatientsPage() {
   const { t, locale } = useI18n();
@@ -19,6 +20,7 @@ export default function PatientsPage() {
   const [nameError, setNameError] = useState("");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState(null);
+  const [historyFor, setHistoryFor] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -153,6 +155,9 @@ export default function PatientsPage() {
                     </span>
                   </div>
                   <div className="row__actions">
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setHistoryFor(p)}>
+                      {t("patients.history")}
+                    </button>
                     <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing({ id: p.id, name: p.name })}>
                       {t("common.edit")}
                     </button>
@@ -168,6 +173,7 @@ export default function PatientsPage() {
           ))}
         </ul>
       )}
+      {historyFor && <PatientHistory patient={historyFor} onClose={() => setHistoryFor(null)} />}
     </section>
   );
 }

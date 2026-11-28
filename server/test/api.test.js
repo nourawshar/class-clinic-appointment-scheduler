@@ -295,6 +295,30 @@ test("search: a doctor filter cannot widen what a doctor account sees", async ()
   assert.equal(r.data.appointments.length, 0);
 });
 
+test("history: summary matches the visits, and no-shows are counted", async () => {
+  const list = (await ctx.coord.get(`/appointments?date=${DAY}`)).data.appointments;
+  const mine = list.find((a) => a.patient.id === ctx.patient.id);
+  assert.ok(mine, "test patient has a visit on the test day");
+  const set = await ctx.coord.patch(`/appointments/${mine.id}/status`, { status: "notAttended" });
+  assert.equal(set.status, 200);
+
+  const r = await ctx.coord.get(`/patients/${ctx.patient.id}/history?today=2031-01-01`);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.patient.id, ctx.patient.id);
+  const { summary, appointments } = r.data;
+  assert.equal(summary.total, appointments.length);
+  assert.equal(summary.upcoming + summary.past, summary.total - summary.canceled);
+  assert.ok(summary.noShow >= 1);
+  assert.ok(appointments.every((a) => a.patientId === ctx.patient.id));
+  // today is 2031-01-01, so the 2031-03-10 visit is upcoming
+  assert.ok(summary.upcoming >= 1);
+});
+
+test("history: unknown patient is 404; doctor accounts cannot read history", async () => {
+  assert.equal((await ctx.coord.get("/patients/does-not-exist/history")).status, 404);
+  assert.equal((await ctx.doctor.get(`/patients/${ctx.patient.id}/history`)).status, 403);
+});
+
 after(async () => {
   // 1. appointments created on the test day that involve test data
   const day = (await admin.get(`/appointments?date=${DAY}`)).data?.appointments || [];

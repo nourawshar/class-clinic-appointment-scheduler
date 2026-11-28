@@ -230,6 +230,34 @@ select.status { border-color: #d1d5db; background: #fff; cursor: pointer; }
 .row--click { cursor: pointer; }
 .row--click:hover { border-color: #99f6e4; }
 
+/* ---------- Vertical timeline (doctors as columns) ---------- */
+.tlv { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px; }
+.tlv__hint { margin: 0 0 8px; }
+.tlv__scroll { overflow: auto; max-height: 72vh; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+.tlv__grid { display: grid; min-width: 100%; }
+.tlv__corner { position: sticky; top: 0; left: 0; z-index: 5; background: #f8fafc; padding: 10px 6px; font-size: 0.78rem; font-weight: 700; color: #374151; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.tlv__doc-head { position: sticky; top: 0; z-index: 4; background: #f8fafc; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
+.tlv__doc-text { display: flex; flex-direction: column; min-width: 0; }
+.tlv__doc-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.88rem; }
+.tlv__doc-text .muted { font-size: 0.75rem; }
+.tlv__axis { position: sticky; left: 0; z-index: 3; background: #fff; border-right: 1px solid var(--border); }
+.tlv__hour { position: absolute; left: 0; right: 0; padding: 0 6px; border-top: 1px solid #cbd5e1; font-size: 0.75rem; color: #475569; font-variant-numeric: tabular-nums; transform: translateY(-1px); }
+.tlv__col { position: relative; min-width: 0; border-right: 1px solid var(--border); background-color: #fff; background-image: repeating-linear-gradient(180deg, transparent 0, transparent calc(40px - 1px), #eef2f6 calc(40px - 1px), #eef2f6 40px); }
+.tlv__col--bookable { cursor: copy; }
+.tlv__col--bookable:hover { background-color: #f0fdfa; }
+.tlv__block { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; overflow: hidden; }
+.tlv__now { position: absolute; left: 0; right: 0; height: 2px; background: #dc2626; z-index: 1; pointer-events: none; }
+
+/* ---------- Patient history ---------- */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 620px) { .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.stat { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.stat__value { font-size: 1.25rem; font-weight: 700; color: var(--primary-dark); }
+.stat__label { font-size: 0.72rem; color: var(--muted); }
+.stat--warn { border-color: #fca5a5; background: var(--danger-soft); }
+.stat--warn .stat__value { color: var(--danger); }
+.section-title { font-size: 0.95rem; margin: 6px 0 0; color: #374151; }
+
 /* ---------- Toasts & spinner ---------- */
 .toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 100; max-width: min(360px, calc(100vw - 32px)); }
 .toast { background: #111827; color: #fff; padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow); font-size: 0.9rem; }

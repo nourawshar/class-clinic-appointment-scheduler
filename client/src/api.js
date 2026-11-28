@@ -54,6 +54,7 @@ export const api = {
   updateDoctor: (id, body) => request("PUT", `/doctors/${id}`, body),
 
   patients: () => request("GET", "/patients"),
+  patientHistory: (id, today) => request("GET", `/patients/${id}/history${query({ today })}`),
   createPatient: (body) => request("POST", "/patients", body),
   updatePatient: (id, body) => request("PUT", `/patients/${id}`, body),
   deletePatient: (id) => request("DELETE", `/patients/${id}`),

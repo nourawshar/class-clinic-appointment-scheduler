@@ -3,7 +3,7 @@ const express = require("express");
 const prisma = require("../db");
 const { requireRole } = require("../middleware/auth");
 const { fail, wrap } = require("../http");
-const { text } = require("../utils/validate");
+const { text, isoDate } = require("../utils/validate");
 const { writeAudit } = require("../utils/audit");
 
 const router = express.Router();
@@ -51,6 +51,34 @@ router.delete("/patients/:id", canManage, wrap(async (req, res) => {
   await prisma.patient.delete({ where: { id: existing.id } });
   await writeAudit(req.user.id, "delete", "Patient", existing.id, { name: existing.name });
   res.json({ ok: true });
+}));
+
+// Patient history: every visit (past and upcoming), with counts.
+// `today` is sent by the browser so "past" and "upcoming" follow the clinic's clock.
+router.get("/patients/:id/history", canManage, wrap(async (req, res) => {
+  const patient = await prisma.patient.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, name: true, createdAt: true },
+  });
+  if (!patient) fail(404, "NOT_FOUND", "Patient not found");
+
+  const today = req.query.today ? isoDate(req.query.today) : new Date().toISOString().slice(0, 10);
+  const appointments = await prisma.appointment.findMany({
+    where: { patientId: patient.id },
+    include: { doctor: { select: { id: true, firstName: true, lastName: true } } },
+    orderBy: [{ date: "desc" }, { startMinutes: "desc" }],
+  });
+
+  const count = (fn) => appointments.filter(fn).length;
+  const summary = {
+    total: appointments.length,
+    upcoming: count((a) => a.date >= today && a.status !== "canceled"),
+    past: count((a) => a.date < today),
+    noShow: count((a) => a.status === "notAttended"),
+    canceled: count((a) => a.status === "canceled"),
+    completed: count((a) => a.status === "completed"),
+  };
+  res.json({ patient, today, summary, appointments });
 }));
 
 module.exports = router;
