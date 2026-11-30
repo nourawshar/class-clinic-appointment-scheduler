@@ -1,4 +1,6 @@
 // Class Clinic appointment scheduler — API server.
+const fs = require("fs");
+const path = require("path");
 const express = require("express");
 const session = require("express-session");
 const config = require("./config");
@@ -9,12 +11,23 @@ const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "100kb" }));
 
-// Sessions live in memory: restarting the server signs everyone out.
+// Behind Caddy, so the client IP and the HTTPS flag come from the proxy headers.
 app.set("trust proxy", 1);
+
+// Sessions are stored in PostgreSQL, so a restart does not sign everyone out.
+const pgOptions = { connectionString: config.databaseUrl, max: 10 };
+const PgSession = require("connect-pg-simple")(session);
+const sessionStore = new PgSession({
+  pool: new (require("pg").Pool)(pgOptions),
+  tableName: "session",
+  createTableIfMissing: true,
+});
+
 app.use(
   session({
     name: "connect.sid",
     secret: config.sessionSecret,
+    store: sessionStore,
     resave: false,
     saveUninitialized: false,
     cookie: {
@@ -25,6 +38,18 @@ app.use(
     },
   })
 );
+
+// Basic security headers. No inline scripts are used, so the policy can be strict.
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "same-origin");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+  );
+  next();
+});
 
 app.use("/api", require("./routes/health"));
 app.use("/api", require("./routes/auth"));
@@ -37,6 +62,13 @@ app.use("/api", require("./routes/audit"));
 app.use("/api", (req, res) => {
   res.status(404).json({ error: "Not found", code: "NOT_FOUND" });
 });
+
+// The built React app (client/dist copied to ./public by the Dockerfile).
+const publicDir = path.join(__dirname, "..", "public");
+if (fs.existsSync(publicDir)) {
+  app.use(express.static(publicDir, { index: false, maxAge: "1h" }));
+  app.get("*", (req, res) => res.sendFile(path.join(publicDir, "index.html")));
+}
 
 // Single place that turns errors into JSON the client can translate.
 // eslint-disable-next-line no-unused-vars
