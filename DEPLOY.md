@@ -48,3 +48,41 @@ Then open `https://randevu.classclinic.systems`.
 - Sessions are stored in PostgreSQL, so restarting the app does not sign users out.
 - The schema is pushed with `prisma db push` when the container starts. It only adds missing tables and columns; it never drops data.
 - Backups: schedule the `pg_dump` command above with cron, and copy the files off the server.
+
+## Backups
+
+The script `scripts/backup.sh` dumps the database to `/opt/backups` and keeps 14 days.
+Install the schedule once, as root:
+
+```bash
+chmod +x /opt/clinic/scripts/backup.sh
+echo '0 23 * * * root /opt/clinic/scripts/backup.sh >> /var/log/clinic-backup.log 2>&1' > /etc/cron.d/clinic-backup
+chmod 644 /etc/cron.d/clinic-backup
+```
+
+23:00 UTC is 02:00 in Istanbul. Check it worked the next morning:
+
+```bash
+tail -5 /var/log/clinic-backup.log
+ls -lh /opt/backups
+```
+
+Run one by hand at any time:
+
+```bash
+/opt/clinic/scripts/backup.sh
+```
+
+Restore a backup (replaces current data):
+
+```bash
+gunzip -c /opt/backups/clinic-YYYY-MM-DD-HHMM.sql.gz | docker compose exec -T db psql -U clinic clinic
+```
+
+Copies on the same server do not survive losing the server. Download them to the clinic PC
+once a week, or copy them to another machine:
+
+```bash
+# on the clinic PC (PowerShell), fetch the newest backup to the Desktop
+scp root@<server-ip>:/opt/backups/*.sql.gz "$env:USERPROFILE\Desktop\"
+```
