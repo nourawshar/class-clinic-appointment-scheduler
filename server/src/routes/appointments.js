@@ -108,8 +108,12 @@ router.get("/appointments", requireAuth, wrap(async (req, res) => {
   res.json({ appointments: rows });
 }));
 
-router.post("/appointments", requireRole("admin", "coordinator"), wrap(async (req, res) => {
+router.post("/appointments", requireRole("admin", "coordinator", "assistant"), wrap(async (req, res) => {
   const input = appointmentInput(req.body || {});
+  // Assistants book only for their own doctor.
+  if (req.user.role === "assistant" && input.doctorId !== req.user.doctorId) {
+    fail(403, "DOCTOR_SCOPE", "You can only book appointments for your own doctor", { field: "doctorId" });
+  }
   await ensureDoctorAndPatient(input.doctorId, input.patientId);
   await assertNoConflict(input);
 
@@ -118,7 +122,7 @@ router.post("/appointments", requireRole("admin", "coordinator"), wrap(async (re
     include,
   });
   await writeAudit(req.user.id, "create", "Appointment", appointment.id, {
-    patient: appointment.patient.name,
+    patient: [appointment.patient.name, appointment.patient.lastName].filter(Boolean).join(" "),
     doctor: `${appointment.doctor.firstName} ${appointment.doctor.lastName}`,
     date: appointment.date,
     startTime: appointment.startTime,
@@ -129,9 +133,20 @@ router.post("/appointments", requireRole("admin", "coordinator"), wrap(async (re
   res.status(201).json({ appointment });
 }));
 
-router.put("/appointments/:id", requireRole("admin", "coordinator"), wrap(async (req, res) => {
+router.put("/appointments/:id", requireRole("admin", "coordinator", "assistant"), wrap(async (req, res) => {
   const existing = await prisma.appointment.findUnique({ where: { id: req.params.id }, include });
   if (!existing) fail(404, "NOT_FOUND", "Appointment not found");
+
+  // Assistants edit only their own doctor's appointments and cannot move one
+  // to a different doctor. Deleting is not allowed for them (see DELETE below).
+  if (req.user.role === "assistant") {
+    if (existing.doctorId !== req.user.doctorId) {
+      fail(403, "DOCTOR_SCOPE", "You can only edit appointments of your own doctor");
+    }
+    if (String(req.body?.doctorId ?? existing.doctorId) !== existing.doctorId) {
+      fail(403, "DOCTOR_SCOPE", "You cannot move an appointment to another doctor", { field: "doctorId" });
+    }
+  }
 
   const input = appointmentInput(req.body || {});
   await ensureDoctorAndPatient(input.doctorId, input.patientId);
@@ -139,7 +154,10 @@ router.put("/appointments/:id", requireRole("admin", "coordinator"), wrap(async 
 
   const updated = await prisma.appointment.update({ where: { id: existing.id }, data: input, include });
   await writeAudit(req.user.id, "update", "Appointment", updated.id, {
-    patient: existing.patient.name === updated.patient.name ? undefined : `${existing.patient.name}→${updated.patient.name}`,
+    patient:
+      existing.patient.name === updated.patient.name && existing.patient.lastName === updated.patient.lastName
+        ? undefined
+        : `${[existing.patient.name, existing.patient.lastName].filter(Boolean).join(" ")}→${[updated.patient.name, updated.patient.lastName].filter(Boolean).join(" ")}`,
     date: existing.date === updated.date ? undefined : `${existing.date}→${updated.date}`,
     startTime: existing.startTime === updated.startTime ? undefined : `${existing.startTime}→${updated.startTime}`,
     durationMinutes: existing.durationMinutes === updated.durationMinutes ? undefined : `${existing.durationMinutes}→${updated.durationMinutes}`,
@@ -171,7 +189,7 @@ router.delete("/appointments/:id", requireRole("admin", "coordinator"), wrap(asy
   if (!existing) fail(404, "NOT_FOUND", "Appointment not found");
   await prisma.appointment.delete({ where: { id: existing.id } });
   await writeAudit(req.user.id, "delete", "Appointment", existing.id, {
-    patient: existing.patient.name,
+    patient: [existing.patient.name, existing.patient.lastName].filter(Boolean).join(" "),
     date: existing.date,
     startTime: existing.startTime,
   });

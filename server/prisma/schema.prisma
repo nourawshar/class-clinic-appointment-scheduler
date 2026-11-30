@@ -16,6 +16,7 @@ enum Role {
   doctor
   assistant
   translator
+  viewer    // read-only access to the schedule
 }
 
 enum AppointmentType {

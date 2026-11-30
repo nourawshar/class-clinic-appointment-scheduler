@@ -1,7 +1,7 @@
 // Input validation and normalisation shared by the routes.
 const { fail } = require("../http");
 
-const ROLES = ["admin", "coordinator", "doctor", "assistant", "translator"];
+const ROLES = ["admin", "coordinator", "doctor", "assistant", "translator", "viewer"];
 const APPOINTMENT_TYPES = ["randevu", "muayene", "tedavi", "cerrahi", "prova", "implant"];
 const APPOINTMENT_STATUSES = [
   "pending", "canceled", "confirmed", "arrived", "completed",

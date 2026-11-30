@@ -55,16 +55,19 @@ before(async () => {
     doctor: `zzdra${RUN}`,
     assistant: `zzasa${RUN}`,
     translator: `zztr${RUN}`,
+    viewer: `zzvw${RUN}`,
   };
   assert.equal((await mk(ctx.users.coordinator, "coordinator")).status, 201);
   assert.equal((await mk(ctx.users.doctor, "doctor", ctx.docA.id)).status, 201);
   assert.equal((await mk(ctx.users.assistant, "assistant", ctx.docA.id)).status, 201);
   assert.equal((await mk(ctx.users.translator, "translator")).status, 201);
+  assert.equal((await mk(ctx.users.viewer, "viewer")).status, 201);
 
   ctx.coord = client(); assert.equal((await ctx.coord.login(ctx.users.coordinator, "secret123")).status, 200);
   ctx.doctor = client(); assert.equal((await ctx.doctor.login(ctx.users.doctor, "secret123")).status, 200);
   ctx.assistant = client(); assert.equal((await ctx.assistant.login(ctx.users.assistant, "secret123")).status, 200);
   ctx.translator = client(); assert.equal((await ctx.translator.login(ctx.users.translator, "secret123")).status, 200);
+  ctx.viewer = client(); assert.equal((await ctx.viewer.login(ctx.users.viewer, "secret123")).status, 200);
 
   ctx.patient = (await ctx.coord.post("/patients", { name: `${MARK} Patient ${RUN}`, lastName: "Tester" })).data.patient;
 });
@@ -366,6 +369,69 @@ test("schedule: filters by surname words and by protocol number", async () => {
   const byProto = await ctx.coord.get(`/appointments?date=${DAY}&protocol=${encodeURIComponent(proto)}`);
   assert.equal(byProto.data.appointments.length, 1);
   assert.equal(byProto.data.appointments[0].patient.protocolNo, proto);
+});
+
+test("viewer: reads the schedule, cannot change anything", async () => {
+  const booked = await ctx.coord.post("/appointments", {
+    doctorId: ctx.docA.id, patientId: ctx.patient.id, date: DAY, startTime: "12:00",
+    durationMinutes: 30, type: "randevu", status: "pending",
+  });
+  assert.equal(booked.status, 201);
+  const id = booked.data.appointment.id;
+
+  const list = await ctx.viewer.get(`/appointments?date=${DAY}`);
+  assert.equal(list.status, 200);
+  assert.ok(list.data.appointments.length > 0);
+
+  const body = {
+    doctorId: ctx.docA.id, patientId: ctx.patient.id, date: DAY, startTime: "13:00",
+    durationMinutes: 30, type: "randevu", status: "pending",
+  };
+  const create = await ctx.viewer.post("/appointments", body);
+  assert.equal(create.status, 403);
+  assert.equal(create.data.code, "FORBIDDEN");
+  assert.equal((await ctx.viewer.put(`/appointments/${id}`, body)).status, 403);
+  assert.equal((await ctx.viewer.patch(`/appointments/${id}/status`, { status: "confirmed" })).status, 403);
+  assert.equal((await ctx.viewer.del(`/appointments/${id}`)).status, 403);
+  assert.equal((await ctx.viewer.get("/patients")).status, 403);
+  assert.equal((await ctx.viewer.get("/users")).status, 403);
+  assert.equal((await ctx.viewer.get("/audit")).status, 403);
+});
+
+test("assistant: books and reschedules for their own doctor; cannot delete or change doctor", async () => {
+  const body = {
+    doctorId: ctx.docA.id, patientId: ctx.patient.id, date: DAY, startTime: "17:00",
+    durationMinutes: 30, type: "randevu", status: "pending", note: "assistant booking",
+  };
+  const created = await ctx.assistant.post("/appointments", body);
+  assert.equal(created.status, 201);
+  const id = created.data.appointment.id;
+
+  // another doctor is out of scope
+  const other = await ctx.assistant.post("/appointments", { ...body, doctorId: ctx.docB.id });
+  assert.equal(other.status, 403);
+  assert.equal(other.data.code, "DOCTOR_SCOPE");
+
+  // reschedule: time and date are editable
+  const moved = await ctx.assistant.put(`/appointments/${id}`, { ...body, startTime: "18:00" });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.data.appointment.startTime, "18:00");
+
+  // but not to another doctor
+  const movedDoctor = await ctx.assistant.put(`/appointments/${id}`, { ...body, startTime: "18:00", doctorId: ctx.docB.id });
+  assert.equal(movedDoctor.status, 403);
+  assert.equal(movedDoctor.data.code, "DOCTOR_SCOPE");
+
+  // delete is not allowed
+  assert.equal((await ctx.assistant.del(`/appointments/${id}`)).status, 403);
+
+  // the audit log shows who did what
+  const logs = (await admin.get("/audit?limit=100")).data.logs;
+  const mine = logs.filter((l) => l.user && l.user.username === ctx.users.assistant);
+  assert.ok(mine.some((l) => l.action === "create" && l.entityId === id), "create is logged");
+  const edit = mine.find((l) => l.action === "update" && l.entityId === id);
+  assert.ok(edit, "edit is logged");
+  assert.match(JSON.stringify(edit.details), /18:00/);
 });
 
 after(async () => {

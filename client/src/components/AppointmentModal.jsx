@@ -18,6 +18,7 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
   const isNew = mode === "new";
   const editable = can.manageAppointments(user.role) && (isNew || mode === "edit");
   const statusAllowed = can.changeStatus(user.role);
+  const deleteAllowed = can.deleteAppointments(user.role);
 
   const [form, setForm] = useState(() =>
     appointment
@@ -154,7 +155,7 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
 
   const footer = editable ? (
     <>
-      {!isNew && (
+      {!isNew && deleteAllowed && (
         <button type="button" className="btn btn--danger" onClick={remove} disabled={saving}>
           {t("appt.delete")}
         </button>

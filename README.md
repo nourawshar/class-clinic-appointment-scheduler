@@ -8,13 +8,17 @@ Stack: **Node.js + Express + Prisma + PostgreSQL** (server), **React + Vite** (c
 
 ## Roles
 
-| Role | Schedule | Add / edit / delete appointments | Change status | Patients | Users & doctors | Activity log |
-|---|---|---|---|---|---|---|
-| admin | all doctors | yes | yes | yes | yes | yes |
-| coordinator | all doctors | yes | yes | yes | no | no |
-| doctor | own schedule | no | yes (own) | no | no | no |
-| assistant | own doctor's schedule | no | yes (own doctor) | no | no | no |
-| translator | all doctors (read only) | no | no | no | no | no |
+| Role | Schedule | Add appointments | Edit appointments | Delete appointments | Change status | Patients | Users & doctors | Activity log |
+|---|---|---|---|---|---|---|---|---|
+| admin | all doctors | yes | yes | yes | yes | yes | yes | yes |
+| coordinator | all doctors | yes | yes | yes | yes | yes | no | no |
+| doctor | own schedule | no | no | no | yes (own) | no | no | no |
+| assistant | own doctor's schedule | yes (own doctor) | yes (own doctor, no doctor change) | no | yes (own doctor) | no | no | no |
+| translator | all doctors | no | no | no | no | no | no | no |
+| viewer | all doctors | no | no | no | no | no | no | no |
+
+Every create, edit, delete, status change and sign-in is written to the activity log,
+including who did it and which fields changed.
 
 Doctor and assistant accounts are linked to the doctor they work with.
 Accounts are disabled, not deleted, so the activity log stays readable.
