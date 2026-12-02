@@ -21,6 +21,9 @@ Every create, edit, delete, status change and sign-in is written to the activity
 including who did it and which fields changed.
 
 Doctor and assistant accounts are linked to the doctor they work with.
+Doctors, assistants, coordinators and admins can create a patient from the booking
+form with **+ New patient** (name, surname, optional protocol number). The
+Patients page itself stays admin/coordinator only.
 Accounts are disabled, not deleted, so the activity log stays readable.
 
 ## Set up on Windows

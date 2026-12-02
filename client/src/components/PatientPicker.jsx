@@ -1,16 +1,20 @@
 // Searchable patient picker: type a name, surname or protocol number, then choose.
 // Keyboard: arrows move, Enter chooses, Escape closes. Once chosen, shows a chip.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useI18n } from "../i18n.jsx";
+import { useI18n, errorMessage } from "../i18n.jsx";
 import { patientLabel, matchesPatient, patientInitials } from "../format.js";
 
-export default function PatientPicker({ patients, value, onChange, disabled, error, emptyHint }) {
+export default function PatientPicker({ patients, value, onChange, disabled, error, emptyHint, onCreatePatient }) {
   const { t } = useI18n();
   const listId = useId();
   const wrapRef = useRef(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState({ name: "", lastName: "", protocolNo: "" });
+  const [addError, setAddError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const selected = patients.find((p) => p.id === value) || null;
   const matches = useMemo(() => patients.filter((p) => matchesPatient(p, query)).slice(0, 50), [patients, query]);
@@ -29,6 +33,35 @@ export default function PatientPicker({ patients, value, onChange, disabled, err
     onChange(p.id);
     setQuery("");
     setOpen(false);
+  };
+
+  const startAdd = () => {
+    setAdding(true);
+    setAddError("");
+    setDraft({ name: query.trim(), lastName: "", protocolNo: "" });
+  };
+
+  const submitAdd = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!draft.name.trim() || !draft.lastName.trim()) {
+      setAddError(t("common.required"));
+      return;
+    }
+    setSaving(true);
+    setAddError("");
+    try {
+      const created = await onCreatePatient(draft);
+      onChange(created.id);
+      setAdding(false);
+      setDraft({ name: "", lastName: "", protocolNo: "" });
+      setQuery("");
+      setOpen(false);
+    } catch (err) {
+      setAddError(errorMessage(err, t));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const onKeyDown = (e) => {
@@ -84,7 +117,34 @@ export default function PatientPicker({ patients, value, onChange, disabled, err
         />
       )}
 
-      {open && !selected && !disabled && (
+      {open && !selected && !disabled && adding && (
+        <div
+          className="pp__list pp__form"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submitAdd(e);
+            }
+          }}
+        >
+          <p className="pp__form-title">{t("picker.newPatient")}</p>
+          <div className="pp__form-grid">
+            <input className="input" autoFocus placeholder={t("patient.name")} value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={100} />
+            <input className="input" placeholder={t("patient.surname")} value={draft.lastName}
+              onChange={(e) => setDraft({ ...draft, lastName: e.target.value })} maxLength={100} />
+            <input className="input" placeholder={t("patient.protocol")} value={draft.protocolNo}
+              onChange={(e) => setDraft({ ...draft, protocolNo: e.target.value })} maxLength={50} />
+          </div>
+          {addError && <span className="field__error">{addError}</span>}
+          <div className="pp__form-actions">
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAdding(false)}>{t("common.cancel")}</button>
+            <button type="button" className="btn btn--primary btn--sm" disabled={saving} onClick={submitAdd}>{t("common.save")}</button>
+          </div>
+        </div>
+      )}
+
+      {open && !selected && !disabled && !adding && (
         <ul id={listId} role="listbox" className="pp__list">
           {matches.map((p, i) => (
             <li
@@ -107,6 +167,13 @@ export default function PatientPicker({ patients, value, onChange, disabled, err
             </li>
           ))}
           {matches.length === 0 && <li className="pp__empty">{emptyHint || t("picker.noMatch")}</li>}
+          {onCreatePatient && (
+            <li className="pp__add-row">
+              <button type="button" className="pp__add" onMouseDown={(e) => { e.preventDefault(); startAdd(); }}>
+                + {t("picker.newPatient")}
+              </button>
+            </li>
+          )}
           <li className="pp__hint">{t("picker.hint")}</li>
         </ul>
       )}

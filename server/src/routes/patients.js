@@ -1,4 +1,4 @@
-// Patients: coordinator and admin only. A patient has a name.
+// Patients: created by booking roles (quick add) or managed by coordinator/admin.
 const express = require("express");
 const prisma = require("../db");
 const { requireRole } = require("../middleware/auth");
@@ -58,7 +58,7 @@ router.get("/patients", canManage, wrap(async (req, res) => {
   res.json({ patients });
 }));
 
-router.post("/patients", canManage, wrap(async (req, res) => {
+router.post("/patients", canBook, wrap(async (req, res) => {
   const name = text(req.body?.name, "name");
   const lastName = text(req.body?.lastName, "lastName");
   const protocolNo = protocolInput(req.body?.protocolNo);

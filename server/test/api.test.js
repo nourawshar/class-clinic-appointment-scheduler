@@ -90,13 +90,14 @@ test("protected routes need a session", async () => {
   assert.equal(r.data.code, "UNAUTHENTICATED");
 });
 
-test("patients: coordinator can add and list, doctor cannot", async () => {
+test("patients: coordinator can add and list; doctor cannot list but can quick-add", async () => {
   assert.equal((await ctx.coord.post("/patients", { name: `  ${MARK}   New   Person ${RUN} `, lastName: "Tester" })).status, 201);
   const list = await ctx.coord.get(`/patients?q=${encodeURIComponent(MARK + " ")}`);
   assert.equal(list.status, 200);
   assert.ok(list.data.patients.some((p) => p.name.includes(MARK)));
+  // doctors cannot list patients, but may quick-add one while booking
   assert.equal((await ctx.doctor.get("/patients")).status, 403);
-  assert.equal((await ctx.doctor.post("/patients", { name: "X", lastName: "Y" })).status, 403);
+  assert.equal((await ctx.doctor.post("/patients", { name: `${MARK} QuickDoc ${RUN}`, lastName: "Add" })).status, 201);
 });
 
 test("appointments: coordinator creates; overlap on same doctor is a conflict", async () => {
@@ -463,6 +464,20 @@ test("patients: booking roles can read the picker list, not the full patient lis
   assert.equal((await ctx.doctor.get("/patients")).status, 403);
   assert.equal((await ctx.assistant.get("/patients/options")).status, 200);
   assert.equal((await ctx.viewer.get("/patients/options")).status, 403);
+});
+
+test("patients: booking roles can quick-add a patient, viewers cannot", async () => {
+  const byDoctor = await ctx.doctor.post("/patients", { name: `${MARK} Quick`, lastName: "Add", protocolNo: `QA-${RUN}` });
+  assert.equal(byDoctor.status, 201);
+  assert.equal(byDoctor.data.patient.protocolNo, `QA-${RUN}`);
+  const byAssistant = await ctx.assistant.post("/patients", { name: `${MARK} QuickB`, lastName: "Add" });
+  assert.equal(byAssistant.status, 201);
+  const dup = await ctx.doctor.post("/patients", { name: `${MARK} Dup`, lastName: "Add", protocolNo: `QA-${RUN}` });
+  assert.equal(dup.status, 409);
+  assert.equal(dup.data.code, "PROTOCOL_TAKEN");
+  assert.equal((await ctx.viewer.post("/patients", { name: `${MARK} NoViewer ${RUN}`, lastName: "Add" })).status, 403);
+  await ctx.translator.login(ctx.users.translator, "secret123");
+  assert.equal((await ctx.translator.post("/patients", { name: `${MARK} NoTrans ${RUN}`, lastName: "Add" })).status, 403);
 });
 
 after(async () => {

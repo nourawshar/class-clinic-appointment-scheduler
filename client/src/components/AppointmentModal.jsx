@@ -193,6 +193,15 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
             disabled={!editable}
             error={errors.patientId}
             emptyHint={can.managePatients(user.role) ? t("picker.noMatch") : t("picker.noMatchOther")}
+            onCreatePatient={
+              can.quickAddPatient(user.role)
+                ? async (body) => {
+                    const r = await api.createPatient(body);
+                    setPatients((list) => [...list, r.patient]);
+                    return r.patient;
+                  }
+                : undefined
+            }
             onChange={(id) => set("patientId", id)}
           />
         </div>

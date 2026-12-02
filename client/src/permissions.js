@@ -19,6 +19,8 @@ export const can = {
   deleteAppointments: (role) => CAN_DELETE_APPT.includes(role),
   changeStatus: (role) => STATUS_CHANGERS.includes(role),
   managePatients: (role) => MANAGE.includes(role),
+  // Create a patient from the booking form: everyone who can book.
+  quickAddPatient: (role) => ["admin", "coordinator", "doctor", "assistant"].includes(role),
   scopedToOwnDoctor: (role) => role === "doctor" || role === "assistant",
 };
 

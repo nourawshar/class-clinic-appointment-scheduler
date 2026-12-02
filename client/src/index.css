@@ -289,6 +289,15 @@ select.status { border-color: #d1d5db; background: #fff; cursor: pointer; }
 .pp__clear { background: #fff; border: 1px solid var(--border); border-radius: 50%; width: 28px; height: 28px; font-size: 1.1rem; line-height: 1; cursor: pointer; color: var(--muted); }
 .pp__clear:hover { color: var(--danger); border-color: #fca5a5; }
 
+
+.pp__add-row { list-style: none; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
+.pp__add { width: 100%; text-align: left; background: none; border: 0; padding: 8px 10px; font: inherit; font-weight: 600; color: var(--primary-dark); cursor: pointer; border-radius: 8px; }
+.pp__add:hover { background: #f0fdfa; }
+.pp__form { padding: 12px; }
+.pp__form-title { margin: 0 0 8px; font-weight: 700; font-size: 0.9rem; }
+.pp__form-grid { display: grid; gap: 8px; }
+.pp__form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
 /* ---------- Toasts & spinner ---------- */
 .toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 100; max-width: min(360px, calc(100vw - 32px)); }
 .toast { background: #111827; color: #fff; padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow); font-size: 0.9rem; }
