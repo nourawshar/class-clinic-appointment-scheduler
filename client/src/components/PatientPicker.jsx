@@ -146,6 +146,14 @@ export default function PatientPicker({ patients, value, onChange, disabled, err
 
       {open && !selected && !disabled && !adding && (
         <ul id={listId} role="listbox" className="pp__list">
+          {onCreatePatient && (
+            <li className="pp__add-row">
+              <button type="button" className="pp__add" onMouseDown={(e) => { e.preventDefault(); startAdd(); }}>
+                + {t("picker.newPatient")}
+              </button>
+            </li>
+          )}
+
           {matches.map((p, i) => (
             <li
               key={p.id}
@@ -167,13 +175,6 @@ export default function PatientPicker({ patients, value, onChange, disabled, err
             </li>
           ))}
           {matches.length === 0 && <li className="pp__empty">{emptyHint || t("picker.noMatch")}</li>}
-          {onCreatePatient && (
-            <li className="pp__add-row">
-              <button type="button" className="pp__add" onMouseDown={(e) => { e.preventDefault(); startAdd(); }}>
-                + {t("picker.newPatient")}
-              </button>
-            </li>
-          )}
           <li className="pp__hint">{t("picker.hint")}</li>
         </ul>
       )}
