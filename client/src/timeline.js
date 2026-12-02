@@ -1,7 +1,7 @@
 // Layout math for the timeline. Times are minutes since midnight.
 export const SLOT_MIN = 30;     // one column = 30 minutes
 export const SLOT_PX = 64;      // width of one column
-export const SLOT_H = 40;       // height of one 30-minute slot (vertical layout)
+export const SLOT_H = 58;       // height of one 30-minute slot (vertical layout)
 export const COL_MIN_W = 170;   // minimum width of one doctor column
 export const NAME_W = 170;      // width of the sticky doctor-name column
 export const DEFAULT_START = 8 * 60;
