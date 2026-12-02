@@ -1,7 +1,7 @@
 // Role rules, mirrored from the server. The server is the real enforcement;
 // these only decide what the screen shows.
 const MANAGE = ["admin", "coordinator"];
-const CAN_CREATE_EDIT_APPT = ["admin", "coordinator", "assistant"];
+const CAN_CREATE_EDIT_APPT = ["admin", "coordinator", "doctor", "assistant"];
 const CAN_DELETE_APPT = ["admin", "coordinator"];
 const STATUS_CHANGERS = ["admin", "coordinator", "doctor", "assistant"];
 const ALL_ROLES = ["admin", "coordinator", "doctor", "assistant", "translator", "viewer"];

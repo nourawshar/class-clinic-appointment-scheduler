@@ -88,7 +88,7 @@ function Block({ item, lane, lanes, range, onOpen }) {
       type="button"
       className={`tl__block tlv__block tl__block--${item.type}${canceled ? " tl__block--canceled" : ""}`}
       style={{ top, height: Math.max(h, 20), left: `calc(${lane * share}% + 3px)`, width: `calc(${share}% - 6px)` }}
-      title={`${item.startTime} · ${patientLabel(item.patient)} · ${t(`type.${item.type}`)} · ${t(`status.${item.status}`)}`}
+      title={`${item.startTime}–${hhmm(item.startMinutes + item.durationMinutes)} · ${patientLabel(item.patient)} · ${t(`type.${item.type}`)} · ${t(`status.${item.status}`)}${item.note ? `\n${item.note}` : ""}`}
       onClick={(e) => {
         e.stopPropagation();
         onOpen(item);
@@ -100,6 +100,7 @@ function Block({ item, lane, lanes, range, onOpen }) {
           {item.startTime} · {t(`status.${item.status}`)}
         </span>
       )}
+      {item.note && h >= 58 && <span className="tl__block-note">{item.note}</span>}
     </button>
   );
 }

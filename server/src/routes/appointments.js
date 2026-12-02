@@ -8,6 +8,9 @@
 const express = require("express");
 const prisma = require("../db");
 const { requireAuth, requireRole } = require("../middleware/auth");
+
+/** Roles that may only touch their own doctor's appointments. */
+const SCOPED_ROLES = ["doctor", "assistant"];
 const { fail, wrap } = require("../http");
 const {
   isoDate,
@@ -108,10 +111,10 @@ router.get("/appointments", requireAuth, wrap(async (req, res) => {
   res.json({ appointments: rows });
 }));
 
-router.post("/appointments", requireRole("admin", "coordinator", "assistant"), wrap(async (req, res) => {
+router.post("/appointments", requireRole("admin", "coordinator", "doctor", "assistant"), wrap(async (req, res) => {
   const input = appointmentInput(req.body || {});
-  // Assistants book only for their own doctor.
-  if (req.user.role === "assistant" && input.doctorId !== req.user.doctorId) {
+  // Doctors and assistants book only for their own doctor.
+  if (SCOPED_ROLES.includes(req.user.role) && input.doctorId !== req.user.doctorId) {
     fail(403, "DOCTOR_SCOPE", "You can only book appointments for your own doctor", { field: "doctorId" });
   }
   await ensureDoctorAndPatient(input.doctorId, input.patientId);
@@ -133,13 +136,13 @@ router.post("/appointments", requireRole("admin", "coordinator", "assistant"), w
   res.status(201).json({ appointment });
 }));
 
-router.put("/appointments/:id", requireRole("admin", "coordinator", "assistant"), wrap(async (req, res) => {
+router.put("/appointments/:id", requireRole("admin", "coordinator", "doctor", "assistant"), wrap(async (req, res) => {
   const existing = await prisma.appointment.findUnique({ where: { id: req.params.id }, include });
   if (!existing) fail(404, "NOT_FOUND", "Appointment not found");
 
-  // Assistants edit only their own doctor's appointments and cannot move one
-  // to a different doctor. Deleting is not allowed for them (see DELETE below).
-  if (req.user.role === "assistant") {
+  // Doctors and assistants edit only their own doctor's appointments and cannot
+  // move one to a different doctor. Deleting is not allowed (see DELETE below).
+  if (SCOPED_ROLES.includes(req.user.role)) {
     if (existing.doctorId !== req.user.doctorId) {
       fail(403, "DOCTOR_SCOPE", "You can only edit appointments of your own doctor");
     }

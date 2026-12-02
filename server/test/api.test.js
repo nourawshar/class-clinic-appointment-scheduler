@@ -434,6 +434,27 @@ test("assistant: books and reschedules for their own doctor; cannot delete or ch
   assert.match(JSON.stringify(edit.details), /18:00/);
 });
 
+test("doctor: books and reschedules for their own doctor; cannot delete or change doctor", async () => {
+  const body = {
+    doctorId: ctx.docA.id, patientId: ctx.patient.id, date: DAY, startTime: "19:00",
+    durationMinutes: 30, type: "muayene", status: "pending", note: "doctor booking",
+  };
+  const created = await ctx.doctor.post("/appointments", body);
+  assert.equal(created.status, 201);
+  const id = created.data.appointment.id;
+
+  const other = await ctx.doctor.post("/appointments", { ...body, doctorId: ctx.docB.id });
+  assert.equal(other.status, 403);
+  assert.equal(other.data.code, "DOCTOR_SCOPE");
+
+  const moved = await ctx.doctor.put(`/appointments/${id}`, { ...body, startTime: "19:30" });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.data.appointment.startTime, "19:30");
+
+  assert.equal((await ctx.doctor.put(`/appointments/${id}`, { ...body, doctorId: ctx.docB.id })).status, 403);
+  assert.equal((await ctx.doctor.del(`/appointments/${id}`)).status, 403);
+});
+
 after(async () => {
   // 1. appointments created on the test day that involve test data
   const day = (await admin.get(`/appointments?date=${DAY}`)).data?.appointments || [];

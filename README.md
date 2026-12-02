@@ -12,7 +12,7 @@ Stack: **Node.js + Express + Prisma + PostgreSQL** (server), **React + Vite** (c
 |---|---|---|---|---|---|---|---|---|
 | admin | all doctors | yes | yes | yes | yes | yes | yes | yes |
 | coordinator | all doctors | yes | yes | yes | yes | yes | no | no |
-| doctor | own schedule | no | no | no | yes (own) | no | no | no |
+| doctor | own schedule | yes (own) | yes (own, no doctor change) | no | yes (own) | no | no | no |
 | assistant | own doctor's schedule | yes (own doctor) | yes (own doctor, no doctor change) | no | yes (own doctor) | no | no | no |
 | translator | all doctors | no | no | no | no | no | no | no |
 | viewer | all doctors | no | no | no | no | no | no | no |
