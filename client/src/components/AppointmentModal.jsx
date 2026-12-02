@@ -52,7 +52,7 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
   useEffect(() => {
     if (!editable) return;
     api
-      .patients()
+      .patientOptions()
       .then((r) => setPatients(r.patients))
       .catch((err) => setFormError(errorMessage(err, t)));
   }, [editable, t]);
@@ -192,6 +192,7 @@ export default function AppointmentModal({ mode, appointment, doctors, date, pre
             value={form.patientId}
             disabled={!editable}
             error={errors.patientId}
+            emptyHint={can.managePatients(user.role) ? t("picker.noMatch") : t("picker.noMatchOther")}
             onChange={(id) => set("patientId", id)}
           />
         </div>

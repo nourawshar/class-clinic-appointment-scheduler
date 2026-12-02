@@ -455,6 +455,16 @@ test("doctor: books and reschedules for their own doctor; cannot delete or chang
   assert.equal((await ctx.doctor.del(`/appointments/${id}`)).status, 403);
 });
 
+test("patients: booking roles can read the picker list, not the full patient list", async () => {
+  const opts = await ctx.doctor.get("/patients/options");
+  assert.equal(opts.status, 200);
+  assert.ok(opts.data.patients.some((p) => p.id === ctx.patient.id));
+  assert.deepEqual(Object.keys(opts.data.patients[0]).sort(), ["id", "lastName", "name", "protocolNo"]);
+  assert.equal((await ctx.doctor.get("/patients")).status, 403);
+  assert.equal((await ctx.assistant.get("/patients/options")).status, 200);
+  assert.equal((await ctx.viewer.get("/patients/options")).status, 403);
+});
+
 after(async () => {
   // 1. appointments created on the test day that involve test data
   const day = (await admin.get(`/appointments?date=${DAY}`)).data?.appointments || [];

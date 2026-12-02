@@ -49,6 +49,8 @@ export const api = {
   setAppointmentStatus: (id, status) => request("PATCH", `/appointments/${id}/status`, { status }),
   deleteAppointment: (id) => request("DELETE", `/appointments/${id}`),
 
+  patientOptions: () => request("GET", "/patients/options"),
+
   doctors: (all = false) => request("GET", `/doctors${all ? "?all=1" : ""}`),
   createDoctor: (body) => request("POST", "/doctors", body),
   updateDoctor: (id, body) => request("PUT", `/doctors/${id}`, body),

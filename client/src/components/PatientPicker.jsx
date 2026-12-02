@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n.jsx";
 import { patientLabel, matchesPatient, patientInitials } from "../format.js";
 
-export default function PatientPicker({ patients, value, onChange, disabled, error }) {
+export default function PatientPicker({ patients, value, onChange, disabled, error, emptyHint }) {
   const { t } = useI18n();
   const listId = useId();
   const wrapRef = useRef(null);
@@ -106,7 +106,7 @@ export default function PatientPicker({ patients, value, onChange, disabled, err
               </span>
             </li>
           ))}
-          {matches.length === 0 && <li className="pp__empty">{t("picker.noMatch")}</li>}
+          {matches.length === 0 && <li className="pp__empty">{emptyHint || t("picker.noMatch")}</li>}
           <li className="pp__hint">{t("picker.hint")}</li>
         </ul>
       )}

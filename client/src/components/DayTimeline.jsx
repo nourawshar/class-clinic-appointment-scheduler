@@ -95,11 +95,15 @@ function Block({ item, lane, lanes, range, onOpen }) {
       }}
     >
       <span className="tl__block-patient">{patientLabel(item.patient)}</span>
-      {h >= 36 && (
-        <span className="tl__block-meta">
-          {item.startTime} · {t(`status.${item.status}`)}
-        </span>
-      )}
+      {h >= 36 &&
+        (item.note && h < 58 ? (
+          // Short block: the note is more useful than repeating the start time.
+          <span className="tl__block-note">{item.note}</span>
+        ) : (
+          <span className="tl__block-meta">
+            {item.startTime} · {t(`status.${item.status}`)}
+          </span>
+        ))}
       {item.note && h >= 58 && <span className="tl__block-note">{item.note}</span>}
     </button>
   );

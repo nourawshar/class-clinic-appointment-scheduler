@@ -8,6 +8,8 @@ const { writeAudit } = require("../utils/audit");
 
 const router = express.Router();
 const canManage = requireRole("admin", "coordinator");
+// Anyone who can book needs the patient names for the picker. Read-only, limited fields.
+const canBook = requireRole("admin", "coordinator", "doctor", "assistant");
 
 const patientSelect = { id: true, name: true, lastName: true, protocolNo: true, createdAt: true };
 
@@ -37,6 +39,14 @@ function patientSearchWhere(text) {
     ],
   }));
 }
+
+router.get("/patients/options", canBook, wrap(async (req, res) => {
+  const patients = await prisma.patient.findMany({
+    orderBy: [{ name: "asc" }, { lastName: "asc" }],
+    select: { id: true, name: true, lastName: true, protocolNo: true },
+  });
+  res.json({ patients });
+}));
 
 router.get("/patients", canManage, wrap(async (req, res) => {
   const words = patientSearchWhere(req.query.q);
